@@ -247,7 +247,7 @@ openssl s_client -connect archivum.yourdomain.com:443 -groups X25519MLKEM768 </d
 # Negotiated TLS1.3 group: X25519MLKEM768
 ```
 
-A server without the hybrid group fails this handshake, and the line does not appear.
+A server without the hybrid group fails this handshake, and the line reads `Negotiated TLS1.3 group: <NULL>`.
 
 ---
 
