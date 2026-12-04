@@ -46,16 +46,21 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Compute snapshot tags
         id: tag
+        # The branch name and the rest come in as variables, not as text pasted
+        # into the script: a branch is named by whoever pushes it, and a name
+        # with a quote in it would otherwise end the string and run the rest.
         run: |
-          PREFIX=$([ "${{ github.ref_name }}" == "dev" ] && echo "dev" || echo "edge")
-          SHA=$(echo "${{ github.sha }}" | cut -c1-7)
+          PREFIX=$([ "$GITHUB_REF_NAME" == "dev" ] && echo "dev" || echo "edge")
+          SHA=$(echo "$GITHUB_SHA" | cut -c1-7)
           {
             echo "value<<EOF"
-            echo "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${PREFIX}"
-            echo "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${PREFIX}-${SHA}"
+            echo "${REGISTRY}/${IMAGE_NAME}:${PREFIX}"
+            echo "${REGISTRY}/${IMAGE_NAME}:${PREFIX}-${SHA}"
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
@@ -63,7 +68,7 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Log in to GitHub Container Registry
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -81,14 +86,16 @@ jobs:
           # skips the release comparison rather than pretending a snapshot is a version.
           build-args: |
             CACHE_BUST_APK=${{ github.run_id }}
-            APP_VERSION=edge-${{ github.sha }}
+            APP_VERSION=${{ github.ref_name == 'dev' && 'dev' || 'edge' }}-${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Resolve image ref for scan
         id: img-ref
         # Scan by immutable digest from the registry.
-        run: echo "ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}" >> "$GITHUB_OUTPUT"
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: echo "ref=${REGISTRY}/${IMAGE_NAME}@${DIGEST}" >> "$GITHUB_OUTPUT"
 
   # ── Trivy scan ────────────────────────────────────────────────────────────────
   #   dev   → exit-code 0  findings reported to Security tab; build stays green
@@ -106,9 +113,11 @@ jobs:
     steps:
       - name: Checkout (for .trivyignore)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Log in to GitHub Container Registry
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -129,7 +138,7 @@ jobs:
           output: trivy-snapshot.sarif
 
       - name: Upload SARIF to Security tab
-        uses: github/codeql-action/upload-sarif@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         if: always()
         with:
           sarif_file: trivy-snapshot.sarif
@@ -151,7 +160,7 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Log in to GitHub Container Registry
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}

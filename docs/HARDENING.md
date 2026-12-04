@@ -23,6 +23,7 @@ To apply firewall rules automatically, use [scripts/setup-firewall.sh](../script
   - [Reverse Proxy Configuration](#reverse-proxy-configuration)
     - [nginx](#nginx)
     - [Caddy (recommended — automatic TLS via Let's Encrypt)](#caddy-recommended--automatic-tls-via-lets-encrypt)
+    - [Post-quantum key exchange](#post-quantum-key-exchange)
   - [Version Disclosure](#version-disclosure)
     - [What the app already does](#what-the-app-already-does)
     - [What you must not undo](#what-you-must-not-undo)
@@ -224,6 +225,29 @@ archivum.yourdomain.com {
 ```
 
 The allowlist in both examples matches the address the proxy sees. If another proxy or a CDN sits in front of this one, that is the CDN's address, and the rule has to be written against the client address that layer reports. Without a fixed address to administer from, leave the block out and keep the panel behind a VPN.
+
+### Post-quantum key exchange
+
+The app encrypts each file in the browser with AES-256-GCM, and the key stays in the part of the link after `#`, which the browser never sends. Inside TLS travel the encrypted files, the vault IDs and the admin password, which every request to the admin panel carries. A connection whose key was agreed with X25519 or another elliptic curve can be recorded today and decrypted once a large enough quantum computer exists. The hybrid group `X25519MLKEM768` combines X25519 with ML-KEM-768, and the key it agrees stays secret as long as either of the two holds. A client that does not offer it agrees on a classical group, as before.
+
+- **nginx** needs OpenSSL 3.5 or later; `nginx -V` names the version it was built with. Without an `ssl_ecdh_curve` line nginx leaves the choice to OpenSSL, whose defaults include the hybrid group from 3.5 on. A line replaces those defaults, so one written for an older OpenSSL keeps the group out. Add it:
+
+  ```nginx
+  ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1:secp384r1;
+  ```
+
+  nginx refuses a group its OpenSSL does not know (`SSL_CTX_set1_curves_list(...) failed`), so run `nginx -t` before reloading.
+
+- **Caddy** 2.10 and later offer the hybrid group by default. A `curves` option in the `tls` block replaces the default list: leave it out, or name `x25519mlkem768` in it.
+
+To check, from a machine with OpenSSL 3.5 or later:
+
+```bash
+openssl s_client -connect archivum.yourdomain.com:443 -groups X25519MLKEM768 </dev/null 2>&1 | grep Negotiated
+# Negotiated TLS1.3 group: X25519MLKEM768
+```
+
+A server without the hybrid group fails this handshake, and the line reads `Negotiated TLS1.3 group: <NULL>`.
 
 ---
 
