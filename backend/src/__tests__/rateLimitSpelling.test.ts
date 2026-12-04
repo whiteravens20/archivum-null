@@ -67,7 +67,7 @@ function spellings(route: string): string[] {
     `http://test${route}`,
     `https://test:443${route}`,
     `http://user:pass@test${route}`,
-    `http://test?x=${route}`,
+    `HTTP://test${route}`,
   ];
 }
 
@@ -184,6 +184,7 @@ describe('every spelling of a route counts in the tier of that route', () => {
     ['GET', '/api/nothing', GENERAL],
     ['GET', '/%61pi/nothing', GENERAL],
     ['GET', 'http://test/api/nothing', GENERAL],
+    ['GET', 'HTTP://test/api/nothing', GENERAL],
     ['POST', '/api/nothing', GENERAL],
     ['POST', '/%61pi/nothing', GENERAL],
     // Only GET is routed here. Another method still counts where a download would.
@@ -192,6 +193,7 @@ describe('every spelling of a route counts in the tier of that route', () => {
     ['POST', `/api/vault/${ID}/download#x`, DOWNLOAD],
     ['POST', `/api/vault/${ID}/download?x=1`, DOWNLOAD],
     ['HEAD', `/api/vault/${ID}/%64ownload`, DOWNLOAD],
+    ['POST', `HTTP://test/api/vault/${ID}/download`, DOWNLOAD],
   ])('%s %s reaches no API route and still counts', async (method, target, limit) => {
     const res = await send(method, target, newClient());
     expect(res.headers['x-ratelimit-limit']).toBe(String(limit));
@@ -199,15 +201,20 @@ describe('every spelling of a route counts in the tier of that route', () => {
     expect([403, 404]).toContain(res.status);
   });
 
-  it.each(['/', '/vault/abc', '/tos', '/%2561pi/health', '/API/health'])(
-    'does not count %s, which is a page and not the API',
-    async (target) => {
-      const res = await send('GET', target, newClient());
-      expect(res.status).toBe(200);
-      expect(res.headers['x-ratelimit-limit']).toBeUndefined();
-      expect(res.headers['content-type']).toContain('text/html');
-    },
-  );
+  it.each([
+    '/',
+    '/vault/abc',
+    '/tos',
+    '/%2561pi/health',
+    '/API/health',
+    // The host ends at the `?`: this is the page `/` with a query.
+    'http://test?x=/api/health',
+  ])('does not count %s, which is a page and not the API', async (target) => {
+    const res = await send('GET', target, newClient());
+    expect(res.status).toBe(200);
+    expect(res.headers['x-ratelimit-limit']).toBeUndefined();
+    expect(res.headers['content-type']).toContain('text/html');
+  });
 
   it.each(['/api/nothing', '/%61pi/nothing', '/api/%6eothing'])(
     'answers an unknown API path %s as the API does, not with the page',
