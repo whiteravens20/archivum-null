@@ -13,7 +13,8 @@ export function requestPath(request: FastifyRequest): string {
   const route = request.routeOptions.url;
   if (route?.startsWith('/api/')) return route;
 
-  return decodeURI(request.url.replace(/^https?:\/\/[^/]*/, '').split(/[?#]/, 1)[0]);
+  // An absolute URL: the scheme in any case, and the host part ends at the first `/` or `?`.
+  return decodeURI(request.url.replace(/^https?:\/\/[^/?]*/i, '').split(/[?#]/, 1)[0]);
 }
 
 /** Whether a request is one to the API, under whichever spelling of its path. */
