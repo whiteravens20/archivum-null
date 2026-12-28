@@ -217,8 +217,10 @@ export async function buildApp(): Promise<FastifyInstance> {
       etag: false,
       lastModified: false,
       cacheControl: false,
-      // Keep the real asset names unreachable; /assets/:name above is the only door.
-      allowedPath: (pathname) => !pathname.startsWith('/assets/'),
+      // Keep the real asset names unreachable; /assets/:name above is the only door. The
+      // page as it was built names them too: who asks for its file gets the page from the
+      // cloak, through the fallback below.
+      allowedPath: (pathname) => !pathname.startsWith('/assets/') && pathname !== '/index.html',
       setHeaders: (reply) => {
         // Default for unhashed public/ files (favicon, logos) — revalidate rather
         // than pin. Skipped when a route already decided: sendFile() for a cloaked
