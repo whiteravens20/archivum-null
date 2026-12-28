@@ -1,4 +1,5 @@
 import { isIP } from 'node:net';
+import { isIpv4InIpv6Form } from './middleware/clientKey.js';
 import { DEFAULT_TAGLINE } from './static/branding.js';
 
 /** What the Turnstile keys hold when Turnstile is not configured. */
@@ -122,6 +123,9 @@ function isValidTrustProxyEntry(entry: string): boolean {
   if (prefix === undefined) return true;
   if (!/^\d+$/.test(prefix)) return false;
   const bits = Number(prefix);
+  // An IPv4 range in IPv6 form counts its prefix from the front of the whole address, so
+  // `::ffff:10.0.0.0/8` holds nothing of the IPv4 part and would match no proxy.
+  if (family === 6 && bits < 96 && isIpv4InIpv6Form(address)) return false;
   // A /0 trusts every address on the internet — the spoofing hole this setting closes.
   return bits > 0 && bits <= (family === 4 ? 32 : 128);
 }
@@ -230,7 +234,7 @@ export function validateConfig(): void {
   const invalidProxy = config.TRUST_PROXY.find((entry) => !isValidTrustProxyEntry(entry));
   if (invalidProxy !== undefined) {
     throw new Error(
-      `TRUST_PROXY entry "${invalidProxy}" must be an IP address, a CIDR range with a non-zero prefix, or one of: loopback, linklocal, uniquelocal`,
+      `TRUST_PROXY entry "${invalidProxy}" must be an IP address, a CIDR range with a non-zero prefix (an IPv4 one as 10.0.0.0/8), or one of: loopback, linklocal, uniquelocal`,
     );
   }
   if (config.UPDATE_CHECK_ENABLED) {

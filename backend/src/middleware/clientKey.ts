@@ -36,6 +36,11 @@ function isIpv4Mapped(groups: number[]): boolean {
   return groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff;
 }
 
+/** Whether an IPv6 address is an IPv4 one in IPv6 form. */
+export function isIpv4InIpv6Form(ip: string): boolean {
+  return isIpv4Mapped(ipv6Groups(ip));
+}
+
 /**
  * Key that per-client limits are counted against.
  *
