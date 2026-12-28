@@ -18,6 +18,11 @@ const META_FILE = 'meta.json';
 const META_DRAFT = 'meta.json.tmp';
 const VAULT_FILES: readonly string[] = [DATA_FILE, META_FILE, META_DRAFT];
 
+/** The disk saying that nothing has that name. Any other error leaves open what is there. */
+function isMissing(err: unknown): boolean {
+  return (err as NodeJS.ErrnoException).code === 'ENOENT';
+}
+
 export class LocalStorage implements StorageBackend {
   /** The last metadata write of a vault, while it is under way. */
   private readonly metadataWrites = new Map<string, Promise<void>>();
@@ -77,10 +82,13 @@ export class LocalStorage implements StorageBackend {
   async readFile(vaultId: string): Promise<Readable | null> {
     const filePath = this.dataPath(vaultId);
     try {
-      await fsp.access(filePath);
-      return fs.createReadStream(filePath);
-    } catch {
-      return null;
+      // Opened here. A stream made from a path opens it later, and would fail on its way
+      // to the client, with the download taken.
+      const file = await fsp.open(filePath);
+      return file.createReadStream();
+    } catch (err) {
+      if (isMissing(err)) return null;
+      throw err;
     }
   }
 
@@ -114,25 +122,37 @@ export class LocalStorage implements StorageBackend {
   }
 
   async readMetadata(vaultId: string): Promise<VaultMetadata | null> {
+    let raw: string;
     try {
-      const raw = await fsp.readFile(this.metaPath(vaultId), 'utf-8');
+      raw = await fsp.readFile(this.metaPath(vaultId), 'utf-8');
+    } catch (err) {
+      if (isMissing(err)) return null;
+      throw err;
+    }
+    try {
       return JSON.parse(raw) as VaultMetadata;
     } catch {
-      return null;
+      return null; // no metadata either: nothing this app has written whole
     }
   }
 
   async deleteVault(vaultId: string): Promise<boolean> {
+    let dir: string;
     try {
-      const dir = this.vaultDir(vaultId);
-      // A write still under way would put the directory back.
-      await this.metadataWritten(vaultId);
+      dir = this.vaultDir(vaultId);
+    } catch {
+      return false; // no vault is called that
+    }
+    // A write still under way would put the directory back.
+    await this.metadataWritten(vaultId);
+    try {
       // No `force`: a missing directory must reject so the caller can tell it apart
       // from a vault that was actually removed.
       await fsp.rm(dir, { recursive: true });
       return true;
-    } catch {
-      return false;
+    } catch (err) {
+      if (isMissing(err)) return false;
+      throw err;
     }
   }
 
@@ -140,8 +160,9 @@ export class LocalStorage implements StorageBackend {
     try {
       const entries = await fsp.readdir(this.basePath, { withFileTypes: true });
       return entries.filter((e) => e.isDirectory() && e.name !== UPLOADS_DIR).map((e) => e.name);
-    } catch {
-      return [];
+    } catch (err) {
+      if (isMissing(err)) return [];
+      throw err;
     }
   }
 
@@ -149,8 +170,9 @@ export class LocalStorage implements StorageBackend {
     try {
       const entries = await fsp.readdir(this.vaultDir(vaultId), { withFileTypes: true });
       return entries.every((e) => e.isFile() && VAULT_FILES.includes(e.name));
-    } catch {
-      return false;
+    } catch (err) {
+      if (isMissing(err)) return false;
+      throw err;
     }
   }
 
