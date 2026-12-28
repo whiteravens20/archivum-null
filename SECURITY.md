@@ -32,7 +32,7 @@ What the code guarantees today, and what it deliberately does not protect agains
 - [x] No cookies
 - [x] No analytics / tracking
 - [x] No persistent IP logging (in-memory rate limit only) — request logs omit the client address and port
-- [x] No vault or upload IDs in logs — request logs record the matched route pattern, never the raw URL
+- [x] No vault or upload IDs in logs — request logs record the matched route pattern, never the raw URL, and an error from the disk is logged without the ID in its path
 - [x] Streaming file upload — no full-file memory buffering
 - [x] Path traversal protection on vault IDs
 - [x] A download is taken by `GET` only — the download route registers no `HEAD` handler, so a request for headers cannot use up a download

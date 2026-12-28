@@ -1,6 +1,11 @@
 import type { Readable } from 'node:stream';
 import type { VaultMetadata } from '../vault/types.js';
 
+/**
+ * For what reads, lists and deletes a vault, one that is not there is an answer: null,
+ * false, or not in the list. A disk that refuses is none, and rejects. Taken for the same,
+ * it had vaults deleted whose files could only not be read just then.
+ */
 export interface StorageBackend {
   init(): Promise<void>;
   writeFile(vaultId: string, stream: Readable, maxSize?: number): Promise<number>;

@@ -91,6 +91,10 @@ export default function UploadZone({ onFileSelect, maxSize, disabled }: UploadZo
     [disabled, validateAndSelect],
   );
 
+  const openChooser = () => {
+    if (!disabled) inputRef.current?.click();
+  };
+
   return (
     <div
       className={`
@@ -103,7 +107,16 @@ export default function UploadZone({ onFileSelect, maxSize, disabled }: UploadZo
       onDragLeave={handleDragLeave}
       onDragOver={handleDragOver}
       onDrop={handleDrop}
-      onClick={() => !disabled && inputRef.current?.click()}
+      onClick={openChooser}
+      // The file input is hidden, so the area is what the keyboard reaches in its place
+      role="button"
+      tabIndex={disabled ? -1 : 0}
+      aria-disabled={disabled}
+      onKeyDown={(e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault(); // the space bar would scroll the page
+        openChooser();
+      }}
     >
       <input
         ref={inputRef}

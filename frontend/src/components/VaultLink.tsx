@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useI18n } from '../i18n/i18n.ts';
 
 interface VaultLinkProps {
@@ -8,23 +8,20 @@ interface VaultLinkProps {
 export default function VaultLink({ url }: VaultLinkProps) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
+  const linkRef = useRef<HTMLInputElement>(null);
 
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Fallback
-      const input = document.createElement('input');
-      input.value = url;
-      document.body.appendChild(input);
-      input.select();
-      document.execCommand('copy');
-      document.body.removeChild(input);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      // The older way copies what is selected. It does not throw when the browser refuses
+      // it as well, it answers false. The link is the only copy of the key, so it is not
+      // called copied then. It stays selected, for the visitor to copy it.
+      linkRef.current?.select();
+      if (!document.execCommand('copy')) return;
     }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
   };
 
   return (
@@ -35,6 +32,7 @@ export default function VaultLink({ url }: VaultLinkProps) {
 
       <div className="flex gap-2">
         <input
+          ref={linkRef}
           type="text"
           readOnly
           value={url}

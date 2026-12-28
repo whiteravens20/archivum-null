@@ -17,6 +17,7 @@ describe('GET /api/config', () => {
     expect(body).toHaveProperty('chunkSize');
     expect(body).toHaveProperty('cryptoChunkSize');
     expect(body).toHaveProperty('defaultTtl');
+    expect(body).toHaveProperty('maxTtl', 604800);
     expect(body).toHaveProperty('defaultMaxDownloads');
     expect(body).toHaveProperty('turnstileSiteKey');
     expect(body).toHaveProperty('turnstileEnabled');

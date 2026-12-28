@@ -16,6 +16,13 @@ const vaults = new Map<string, VaultMetadata>();
 const uploadSessions = new Map<string, ChunkedUploadSession>();
 
 /**
+ * Downloads that were granted and are not over yet, per vault. The one that takes the last
+ * slot can finish while an earlier one has still to open the file, so the vault goes when
+ * the last of them is over.
+ */
+const activeDownloads = new Map<string, number>();
+
+/**
  * Bytes held for uploads that are not vaults yet: the declared size of every open
  * chunked session, and of every single-request upload while it is being written.
  * Without it, uploads that overlap would each pass the quota check on their own and
@@ -78,6 +85,12 @@ function isVaultMetadata(meta: VaultMetadata, vaultId: string): boolean {
   );
 }
 
+/** The codes of errors from the disk, each once. Their messages have the IDs of vaults in them. */
+function codesOf(errors: unknown[]): string {
+  const codes = errors.map((err) => (err as NodeJS.ErrnoException).code ?? 'unknown error');
+  return Array.from(new Set(codes)).join(', ');
+}
+
 /** A second request for an upload session whose data file is being written to. */
 function sessionBusy(): Error {
   return Object.assign(new Error('Another request for this upload is still being processed'), {
@@ -87,6 +100,8 @@ function sessionBusy(): Error {
 
 export class VaultManager {
   private cleanupTimer: ReturnType<typeof setInterval> | null = null;
+  /** Whether the log says already that there are vaults the disk does not delete. */
+  private refusalTold = false;
 
   async init(): Promise<void> {
     await storage.init();
@@ -100,17 +115,16 @@ export class VaultManager {
   }
 
   private async restoreMetadata(): Promise<void> {
-    try {
-      const ids = await storage.listVaults();
-      const foreign: string[] = [];
-      for (const vaultId of ids) {
+    const foreign: string[] = [];
+    const refused: unknown[] = [];
+    for (const vaultId of await storage.listVaults()) {
+      try {
         const meta = await storage.readMetadata(vaultId);
         if (meta && isVaultMetadata(meta, vaultId)) {
-          // Check if expired
+          // One that is over goes at once, and stays for the clean-up when the disk refuses
+          vaults.set(vaultId, meta);
           if (meta.expiresAt <= Date.now() || meta.remainingDownloads <= 0) {
             await this.deleteVault(vaultId);
-          } else {
-            vaults.set(vaultId, meta);
           }
         } else if (vaultId.length === ID_LENGTH && (await storage.holdsOnlyVaultFiles(vaultId))) {
           // Orphaned vault directory (missing or corrupted meta.json) —
@@ -122,16 +136,22 @@ export class VaultManager {
           // Removing it would delete data that is not the app's to delete.
           foreign.push(vaultId);
         }
+      } catch (err) {
+        // That is one vault. Those after it are still to be found.
+        refused.push(err);
       }
-      if (foreign.length > 0) {
-        const shown = foreign.slice(0, 5).join(', ');
-        const more = foreign.length > 5 ? ` and ${foreign.length - 5} more` : '';
-        console.warn(
-          `[WARN] STORAGE_PATH holds directories that are not vaults and were left alone: ${shown}${more}. Give the app a directory of its own.`,
-        );
-      }
-    } catch {
-      // First run — no vaults exist yet
+    }
+    if (foreign.length > 0) {
+      const shown = foreign.slice(0, 5).join(', ');
+      const more = foreign.length > 5 ? ` and ${foreign.length - 5} more` : '';
+      console.warn(
+        `[WARN] STORAGE_PATH holds directories that are not vaults and were left alone: ${shown}${more}. Give the app a directory of its own.`,
+      );
+    }
+    if (refused.length > 0) {
+      console.warn(
+        `[WARN] Vaults in STORAGE_PATH that could not be read or deleted, and were left as they are: ${refused.length} (${codesOf(refused)}). Check whom the files belong to, then restart the app.`,
+      );
     }
   }
 
@@ -144,8 +164,12 @@ export class VaultManager {
   private async purgeExpired(): Promise<void> {
     const now = Date.now();
 
+    // One without downloads left is deleted by the end of the last of them.
     const expiredVaults = Array.from(vaults.entries())
-      .filter(([, meta]) => meta.expiresAt <= now || meta.remainingDownloads <= 0)
+      .filter(
+        ([id, meta]) =>
+          meta.expiresAt <= now || (meta.remainingDownloads <= 0 && !activeDownloads.has(id)),
+      )
       .map(([id]) => this.deleteVault(id));
 
     const expiredSessions = Array.from(uploadSessions.entries())
@@ -160,7 +184,17 @@ export class VaultManager {
         return storage.deleteChunkedUpload(id).catch(() => {});
       });
 
-    await Promise.allSettled([...expiredVaults, ...expiredSessions]);
+    const results = await Promise.allSettled([...expiredVaults, ...expiredSessions]);
+    const refused = results.flatMap((result) =>
+      result.status === 'rejected' ? [result.reason as unknown] : [],
+    );
+    // Once, not every minute
+    if (refused.length > 0 && !this.refusalTold) {
+      console.warn(
+        `[WARN] Vaults that are over and could not be deleted from STORAGE_PATH: ${refused.length} (${codesOf(refused)}). It is tried again every minute.`,
+      );
+    }
+    this.refusalTold = refused.length > 0;
   }
 
   /**
@@ -214,6 +248,20 @@ export class VaultManager {
       if (remaining <= 0) ipSessionCounts.delete(key);
       else ipSessionCounts.set(key, remaining);
     }
+  }
+
+  /** Make a vault of a stored file: its metadata is written, and then it can be found. */
+  private async registerVault(meta: VaultMetadata): Promise<VaultMetadata> {
+    try {
+      await storage.writeMetadata(meta.vaultId, meta);
+    } catch (err) {
+      // Without metadata the file belongs to no vault: nothing counts it, and nothing
+      // would remove it before the next start.
+      await storage.deleteVault(meta.vaultId).catch(() => {});
+      throw err;
+    }
+    vaults.set(meta.vaultId, meta);
+    return meta;
   }
 
   async createVault(
@@ -291,7 +339,7 @@ export class VaultManager {
         throw quotaExceeded();
       }
 
-      const meta: VaultMetadata = {
+      return await this.registerVault({
         vaultId,
         ciphertextSize: size,
         chunkPlaintextSize,
@@ -299,12 +347,7 @@ export class VaultManager {
         expiresAt: now + clampedTtl * 1000,
         remainingDownloads: clampedDownloads,
         maxDownloads: clampedDownloads,
-      };
-
-      await storage.writeMetadata(vaultId, meta);
-      vaults.set(vaultId, meta);
-
-      return meta;
+      });
     } finally {
       reservedBytes = Math.max(0, reservedBytes - held);
       this.releaseUploadSlot(clientIp, clientNetwork);
@@ -465,22 +508,22 @@ export class VaultManager {
       session.writing = false;
       throw err;
     }
-    this.releaseSessionAccounting(session);
     uploadSessions.delete(uploadId);
 
-    const meta: VaultMetadata = {
-      vaultId,
-      ciphertextSize: session.receivedBytes,
-      chunkPlaintextSize: session.chunkPlaintextSize,
-      createdAt: now,
-      expiresAt: now + session.ttl * 1000,
-      remainingDownloads: session.maxDownloads,
-      maxDownloads: session.maxDownloads,
-    };
-
-    await storage.writeMetadata(vaultId, meta);
-    vaults.set(vaultId, meta);
-    return meta;
+    try {
+      return await this.registerVault({
+        vaultId,
+        ciphertextSize: session.receivedBytes,
+        chunkPlaintextSize: session.chunkPlaintextSize,
+        createdAt: now,
+        expiresAt: now + session.ttl * 1000,
+        remainingDownloads: session.maxDownloads,
+        maxDownloads: session.maxDownloads,
+      });
+    } finally {
+      // Held until the vault is in the map, as for a single-request upload
+      this.releaseSessionAccounting(session);
+    }
   }
 
   async abortChunkedUpload(uploadId: string): Promise<void> {
@@ -502,11 +545,11 @@ export class VaultManager {
 
   /** Verify that a session token matches the given uploadId. */
   verifyUploadSession(uploadId: string, token: string): boolean {
-    const expected = this.signUploadSession(uploadId);
-    if (expected.length !== token.length) return false;
-    // Constant-time comparison
-    const bufA = Buffer.from(expected);
+    const bufA = Buffer.from(this.signUploadSession(uploadId));
     const bufB = Buffer.from(token);
+    // In bytes: a token of as many characters can hold more of them.
+    if (bufA.length !== bufB.length) return false;
+    // Constant-time comparison
     return timingSafeEqual(bufA, bufB);
   }
 
@@ -517,11 +560,32 @@ export class VaultManager {
       // Do NOT call deleteVault() here. A concurrent consumeDownload may have
       // just decremented remainingDownloads to 0 and is still opening / streaming
       // the file. Triggering an immediate rm() would race with that open, causing
-      // ENOENT errors. Instead, rely on stream 'end' handlers and purgeExpired()
+      // ENOENT errors. Instead, rely on the end of the last download and purgeExpired()
       // (every 60 s) for physical cleanup.
       return undefined;
     }
     return meta;
+  }
+
+  /**
+   * Count a download in progress. The function it gives back ends it, once however often it
+   * is called, and deletes a vault whose last download this was.
+   */
+  private holdForDownload(meta: VaultMetadata): () => void {
+    const { vaultId } = meta;
+    activeDownloads.set(vaultId, (activeDownloads.get(vaultId) ?? 0) + 1);
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false;
+      const others = (activeDownloads.get(vaultId) ?? 1) - 1;
+      if (others > 0) {
+        activeDownloads.set(vaultId, others);
+        return;
+      }
+      activeDownloads.delete(vaultId);
+      if (meta.remainingDownloads <= 0) this.deleteVault(vaultId).catch(() => {});
+    };
   }
 
   async consumeDownload(
@@ -539,27 +603,32 @@ export class VaultManager {
     // the slot has already been consumed.  That is acceptable — a corrupt vault
     // would be deleted regardless, and the damage is bounded to a single slot.
     meta.remainingDownloads -= 1;
-    await storage.writeMetadata(vaultId, meta);
+    const release = this.holdForDownload(meta);
+    let stream: Readable | null;
+    try {
+      await storage.writeMetadata(vaultId, meta);
+      stream = await storage.readFile(vaultId);
+    } catch (err) {
+      // The disk refused and nothing is delivered, so the download is given back. The disk
+      // can have the lower count by now, and a start would delete a vault with none left.
+      // Not for one that was deleted meanwhile: the write would put its directory back.
+      meta.remainingDownloads += 1;
+      if (vaults.has(vaultId)) await storage.writeMetadata(vaultId, meta).catch(() => {});
+      release();
+      throw err;
+    }
 
-    const stream = await storage.readFile(vaultId);
     if (!stream) {
       // File missing despite valid metadata — storage is corrupt.
       // Delete the vault; we intentionally do NOT restore the counter because
       // the vault is irrecoverable and will never serve further downloads.
-      await this.deleteVault(vaultId);
+      release();
+      await this.deleteVault(vaultId).catch(() => {});
       return null;
     }
 
-    // Schedule deletion if no downloads remain
-    if (meta.remainingDownloads <= 0) {
-      // Delete after stream ends
-      stream.on('end', () => {
-        this.deleteVault(vaultId).catch(() => {});
-      });
-      stream.on('error', () => {
-        this.deleteVault(vaultId).catch(() => {});
-      });
-    }
+    // Read to its end, failed, or closed because the client went away
+    for (const over of ['end', 'error', 'close']) stream.once(over, release);
 
     return { stream, meta };
   }
@@ -569,9 +638,18 @@ export class VaultManager {
     return vaults.has(vaultId);
   }
 
+  /** False when there was none. Rejects when the disk refuses. */
   async deleteVault(vaultId: string): Promise<boolean> {
+    const meta = vaults.get(vaultId);
     vaults.delete(vaultId);
-    return storage.deleteVault(vaultId);
+    try {
+      return await storage.deleteVault(vaultId);
+    } catch (err) {
+      // It is on the disk still and would be back after the next start. So it stays in the
+      // list, where the administrator and the clean-up can try again.
+      if (meta) vaults.set(vaultId, meta);
+      throw err;
+    }
   }
 
   listVaults(): VaultMetadata[] {

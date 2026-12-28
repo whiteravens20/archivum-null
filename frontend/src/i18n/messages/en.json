@@ -124,5 +124,6 @@
   "admin.confirm": "Confirm?",
   "admin.yes": "Yes",
   "admin.cancel": "Cancel",
-  "admin.delete": "Delete"
+  "admin.delete": "Delete",
+  "admin.deleteFailed": "The vault was not deleted (error {status}). Try again."
 }

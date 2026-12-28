@@ -216,6 +216,46 @@ describe('Home', () => {
       });
     });
 
+    describe('the time a vault is kept for', () => {
+      /** The upload form of a server with these settings, once a file is chosen. */
+      async function timesOffered(settings: Record<string, unknown>) {
+        const { container } = await renderWithConfigResponse({
+          ok: true,
+          json: () => Promise.resolve({ ...mockConfig, ...settings }),
+        });
+        await act(async () => {
+          fireEvent.change(container.querySelector('input[type="file"]')!, {
+            target: { files: [new File(['x'], 'test.txt')] },
+          });
+        });
+        const select = screen.getAllByRole<HTMLSelectElement>('combobox')[0];
+        return {
+          offered: Array.from(select.options, (option) => option.text),
+          chosen: select.selectedOptions[0]?.text,
+        };
+      }
+
+      it('should end where the server ends it', async () => {
+        expect(await timesOffered({ maxTtl: 86400 })).toEqual({
+          offered: ['5 min', '30 min', '1 hour', '6 hours', '24 hours'],
+          chosen: '24 hours',
+        });
+      });
+
+      it('should have the default of the server chosen, whatever its limit', async () => {
+        expect(await timesOffered({ defaultTtl: 43200, maxTtl: 43200 })).toEqual({
+          offered: ['5 min', '30 min', '1 hour', '6 hours', '12 hours'],
+          chosen: '12 hours',
+        });
+      });
+
+      it('should go up to seven days when the server does not say', async () => {
+        const { offered, chosen } = await timesOffered({});
+        expect(offered.at(-1)).toBe('7 days');
+        expect(chosen).toBe('24 hours');
+      });
+    });
+
     it('should keep the built-in limits when the server answers with an error', async () => {
       // What the rate limiter sends: valid JSON, but not a configuration
       await renderWithConfigResponse({

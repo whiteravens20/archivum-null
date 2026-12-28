@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { LocalStorage } from '../storage/local.js';
 import { Readable } from 'node:stream';
 import fsp from 'node:fs/promises';
@@ -87,6 +87,27 @@ describe('LocalStorage', () => {
       const result = await storage.readMetadata('no-such-vault');
       expect(result).toBeNull();
     });
+
+    it('should write what the metadata was when it was asked to', async () => {
+      const meta = makeMeta({ vaultId: 'counted', remainingDownloads: 5 });
+      const write = storage.writeMetadata('counted', meta);
+      meta.remainingDownloads = 4;
+      await write;
+
+      expect((await storage.readMetadata('counted'))?.remainingDownloads).toBe(5);
+    });
+
+    it('should write after a write that failed', async () => {
+      const full = vi.spyOn(fsp, 'writeFile').mockRejectedValueOnce(new Error('disk full'));
+      const first = storage.writeMetadata('retried', makeMeta({ remainingDownloads: 5 }));
+      const second = storage.writeMetadata('retried', makeMeta({ remainingDownloads: 4 }));
+
+      await expect(first).rejects.toThrow('disk full');
+      await second;
+      full.mockRestore();
+
+      expect((await storage.readMetadata('retried'))?.remainingDownloads).toBe(4);
+    });
   });
 
   describe('deleteVault', () => {
@@ -169,8 +190,12 @@ describe('LocalStorage', () => {
       await storage.writeMetadata('full', makeMeta({ vaultId: 'full' }));
       await storage.writeFile('data-only', createTestStream('data'));
       await fsp.mkdir(path.join(tempDir, 'empty'));
+      // A crash during the first write of the metadata
+      await storage.writeFile('half-written', createTestStream('data'));
+      await fsp.writeFile(path.join(tempDir, 'half-written', 'meta.json.tmp'), '{"vaultId":');
 
       expect(await storage.holdsOnlyVaultFiles('full')).toBe(true);
+      expect(await storage.holdsOnlyVaultFiles('half-written')).toBe(true);
       expect(await storage.holdsOnlyVaultFiles('data-only')).toBe(true);
       expect(await storage.holdsOnlyVaultFiles('empty')).toBe(true);
     });

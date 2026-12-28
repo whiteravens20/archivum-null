@@ -53,6 +53,9 @@ describe('version comparison', () => {
     expect(parseSemver('unknown')).toBeNull();
     expect(parseSemver('edge-9f2c1ab')).toBeNull();
     expect(parseSemver('')).toBeNull();
+    // Comes before the release of that name, not after it or level with it
+    expect(parseSemver('v3.4.0-rc.1')).toBeNull();
+    expect(parseSemver('v3.4.0.1')).toBeNull();
   });
 
   it('compares each component numerically, not lexically', () => {
@@ -68,6 +71,7 @@ describe('version comparison', () => {
   it('reports "cannot tell" rather than a guess for an uncomparable build', () => {
     expect(isNewer('unknown', 'v2.0.0')).toBeNull();
     expect(isNewer('edge-9f2c1ab', 'v2.0.0')).toBeNull();
+    expect(isNewer('v3.4.0-rc.1', 'v3.4.0')).toBeNull();
   });
 });
 
