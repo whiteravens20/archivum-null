@@ -216,6 +216,20 @@ export class VaultManager {
     }
   }
 
+  /** Make a vault of a stored file: its metadata is written, and then it can be found. */
+  private async registerVault(meta: VaultMetadata): Promise<VaultMetadata> {
+    try {
+      await storage.writeMetadata(meta.vaultId, meta);
+    } catch (err) {
+      // Without metadata the file belongs to no vault: nothing counts it, and nothing
+      // would remove it before the next start.
+      await storage.deleteVault(meta.vaultId).catch(() => {});
+      throw err;
+    }
+    vaults.set(meta.vaultId, meta);
+    return meta;
+  }
+
   async createVault(
     stream: Readable,
     ttl: number,
@@ -291,7 +305,7 @@ export class VaultManager {
         throw quotaExceeded();
       }
 
-      const meta: VaultMetadata = {
+      return await this.registerVault({
         vaultId,
         ciphertextSize: size,
         chunkPlaintextSize,
@@ -299,12 +313,7 @@ export class VaultManager {
         expiresAt: now + clampedTtl * 1000,
         remainingDownloads: clampedDownloads,
         maxDownloads: clampedDownloads,
-      };
-
-      await storage.writeMetadata(vaultId, meta);
-      vaults.set(vaultId, meta);
-
-      return meta;
+      });
     } finally {
       reservedBytes = Math.max(0, reservedBytes - held);
       this.releaseUploadSlot(clientIp, clientNetwork);
@@ -468,7 +477,7 @@ export class VaultManager {
     this.releaseSessionAccounting(session);
     uploadSessions.delete(uploadId);
 
-    const meta: VaultMetadata = {
+    return this.registerVault({
       vaultId,
       ciphertextSize: session.receivedBytes,
       chunkPlaintextSize: session.chunkPlaintextSize,
@@ -476,11 +485,7 @@ export class VaultManager {
       expiresAt: now + session.ttl * 1000,
       remainingDownloads: session.maxDownloads,
       maxDownloads: session.maxDownloads,
-    };
-
-    await storage.writeMetadata(vaultId, meta);
-    vaults.set(vaultId, meta);
-    return meta;
+    });
   }
 
   async abortChunkedUpload(uploadId: string): Promise<void> {
@@ -539,7 +544,13 @@ export class VaultManager {
     // the slot has already been consumed.  That is acceptable — a corrupt vault
     // would be deleted regardless, and the damage is bounded to a single slot.
     meta.remainingDownloads -= 1;
-    await storage.writeMetadata(vaultId, meta);
+    try {
+      await storage.writeMetadata(vaultId, meta);
+    } catch (err) {
+      // Nothing is delivered, and the disk still holds the old count.
+      meta.remainingDownloads += 1;
+      throw err;
+    }
 
     const stream = await storage.readFile(vaultId);
     if (!stream) {
