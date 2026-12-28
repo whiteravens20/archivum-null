@@ -5,6 +5,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
+import { symbols } from 'pino';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
@@ -108,6 +109,26 @@ describe('a vault that cannot be read', () => {
     expect(answer.statusCode).toBe(200);
     expect(answer.rawPayload).toEqual(Buffer.alloc(100, 7));
     expect((await download(vaultId)).statusCode).toBe(404);
+  });
+
+  it('is not named to the client or in the log, and neither is the storage path', async () => {
+    const vaultId = await store(5);
+    vi.spyOn(fsp, 'open').mockRejectedValueOnce(denied(fileOf(vaultId, 'data.enc')));
+    const lines: string[] = [];
+    const log = (app.log as unknown as Record<symbol, { write(line: string): void }>)[
+      symbols.streamSym
+    ];
+    vi.spyOn(log, 'write').mockImplementation((line) => void lines.push(line));
+
+    const answer = await download(vaultId);
+
+    expect(answer.json()).toEqual({ error: 'Internal server error' });
+    const failure = lines.map((line) => JSON.parse(line)).find((line) => line.level === 50);
+    expect(failure.err).toMatchObject({
+      code: 'EACCES',
+      path: path.join(storageDir, '<id>', 'data.enc'),
+    });
+    expect(lines.join('')).not.toContain(vaultId);
   });
 
   it('stops the start when it is the whole storage directory', async () => {

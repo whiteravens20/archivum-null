@@ -1,8 +1,9 @@
 import Fastify from 'fastify';
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import multipart from '@fastify/multipart';
 import cors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
+import { stdSerializers, type SerializedError } from 'pino';
 import { config, validateConfig } from './config.js';
 import { vaultRoutes } from './routes/vault.js';
 import { adminRoutes } from './routes/admin.js';
@@ -41,6 +42,21 @@ export function serializeRequest(request: FastifyRequest) {
   return { method: request.method, route: request.routeOptions.url, host: request.host };
 }
 
+/** The ID of a vault or an upload as a name in a path: 24 characters, ID_LENGTH in vault/manager.ts. */
+const ID_IN_PATH = /(?<=[\\/])[\w-]{24}(?![\w-])/g;
+
+/**
+ * An error the way it is logged. One from the disk names the file it is about, in its
+ * message, in its stack and in fields of their own, and the ID is in that path.
+ */
+export function serializeError(err: Error): SerializedError {
+  const logged = stdSerializers.err(err);
+  for (const [field, value] of Object.entries(logged)) {
+    if (typeof value === 'string') logged[field] = value.replace(ID_IN_PATH, '<id>');
+  }
+  return logged;
+}
+
 /**
  * Build the fully-wired Fastify instance (without listening).
  *
@@ -59,7 +75,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
       level: config.NODE_ENV === 'production' ? 'info' : 'debug',
-      serializers: { req: serializeRequest },
+      serializers: { req: serializeRequest, err: serializeError },
       transport:
         config.NODE_ENV === 'development'
           ? { target: 'pino-pretty', options: { colorize: true } }
@@ -73,6 +89,14 @@ export async function buildApp(): Promise<FastifyInstance> {
     // bound the two upload routes: a multipart body is read by the multipart parser,
     // under the limits set for it below.
     bodyLimit: 16 * 1024,
+  });
+
+  // What went wrong here is for the log. Fastify answers with the message of the error, and
+  // one from the disk has STORAGE_PATH in it. What the client did wrong it is still told.
+  app.setErrorHandler((err: FastifyError, request, reply) => {
+    if (err.statusCode !== undefined && err.statusCode < 500) return reply.send(err);
+    request.log.error(err, 'Request failed');
+    return reply.status(500).send({ error: 'Internal server error' });
   });
 
   // Every connection's address, read when it is accepted: see middleware/peerAddress.ts.
