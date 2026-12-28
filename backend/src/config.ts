@@ -123,9 +123,9 @@ function isValidTrustProxyEntry(entry: string): boolean {
   if (prefix === undefined) return true;
   if (!/^\d+$/.test(prefix)) return false;
   const bits = Number(prefix);
-  // An IPv4 range in IPv6 form counts its prefix from the front of the whole address, so
-  // `::ffff:10.0.0.0/8` holds nothing of the IPv4 part and would match no proxy.
-  if (family === 6 && bits < 96 && isIpv4InIpv6Form(address)) return false;
+  // In IPv6 form an IPv4 range takes the prefix of the whole address: 10.0.0.0/8 is
+  // `::ffff:10.0.0.0/104`. A shorter one matches no proxy, and /96 is every IPv4 address.
+  if (family === 6 && bits <= 96 && isIpv4InIpv6Form(address)) return false;
   // A /0 trusts every address on the internet — the spoofing hole this setting closes.
   return bits > 0 && bits <= (family === 4 ? 32 : 128);
 }
