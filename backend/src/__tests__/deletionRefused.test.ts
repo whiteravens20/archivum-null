@@ -43,10 +43,16 @@ describe('a vault that cannot be deleted', () => {
       );
     return () => refused.mockRestore();
   };
-  /** A minute goes by, and the clean-up of that minute is over. */
+  /** A minute goes by, and the clean-up of that minute is over, however long the disk takes. */
   const minute = async () => {
+    const cleanUp = vi.spyOn(
+      manager as unknown as { purgeExpired(): Promise<void> },
+      'purgeExpired',
+    );
     await vi.advanceTimersByTimeAsync(60_000);
-    for (let round = 0; round < 20; round++) await fsp.stat(storageDir);
+    expect(cleanUp).toHaveBeenCalledOnce();
+    await cleanUp.mock.results[0].value;
+    cleanUp.mockRestore();
   };
   const isOnTheDisk = (vaultId: string) => fs.existsSync(path.join(storageDir, vaultId));
 
