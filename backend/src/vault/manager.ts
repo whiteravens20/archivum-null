@@ -518,11 +518,11 @@ export class VaultManager {
 
   /** Verify that a session token matches the given uploadId. */
   verifyUploadSession(uploadId: string, token: string): boolean {
-    const expected = this.signUploadSession(uploadId);
-    if (expected.length !== token.length) return false;
-    // Constant-time comparison
-    const bufA = Buffer.from(expected);
+    const bufA = Buffer.from(this.signUploadSession(uploadId));
     const bufB = Buffer.from(token);
+    // In bytes: a token of as many characters can hold more of them.
+    if (bufA.length !== bufB.length) return false;
+    // Constant-time comparison
     return timingSafeEqual(bufA, bufB);
   }
 
