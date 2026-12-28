@@ -14,8 +14,14 @@ const UPLOADS_DIR = '_uploads';
 
 const DATA_FILE = 'data.enc';
 const META_FILE = 'meta.json';
+/** Metadata is written here first, then renamed onto META_FILE. A crash can leave one. */
+const META_DRAFT = 'meta.json.tmp';
+const VAULT_FILES: readonly string[] = [DATA_FILE, META_FILE, META_DRAFT];
 
 export class LocalStorage implements StorageBackend {
+  /** The last metadata write of a vault, while it is under way. */
+  private readonly metadataWrites = new Map<string, Promise<void>>();
+
   constructor(private basePath: string) {}
 
   async init(): Promise<void> {
@@ -78,10 +84,33 @@ export class LocalStorage implements StorageBackend {
     }
   }
 
+  /**
+   * The writes of one vault follow one another, so the last one asked for is the one that
+   * stays. Each replaces the file as a whole: a crash or a full disk in the middle of one
+   * leaves the metadata from before it, not half a file that the next start would take
+   * for an orphaned vault.
+   */
   async writeMetadata(vaultId: string, meta: VaultMetadata): Promise<void> {
     const dir = this.vaultDir(vaultId);
-    await fsp.mkdir(dir, { recursive: true });
-    await fsp.writeFile(this.metaPath(vaultId), JSON.stringify(meta), 'utf-8');
+    const draft = path.join(dir, META_DRAFT);
+    // As it is now: the caller goes on counting downloads in the same object.
+    const body = JSON.stringify(meta);
+    const write = this.metadataWritten(vaultId).then(async () => {
+      await fsp.mkdir(dir, { recursive: true });
+      await fsp.writeFile(draft, body, { encoding: 'utf-8', flush: true });
+      await fsp.rename(draft, this.metaPath(vaultId));
+    });
+    this.metadataWrites.set(vaultId, write);
+    try {
+      await write;
+    } finally {
+      if (this.metadataWrites.get(vaultId) === write) this.metadataWrites.delete(vaultId);
+    }
+  }
+
+  /** Waits for the metadata write of a vault that is under way, however it ends. */
+  private async metadataWritten(vaultId: string): Promise<void> {
+    await this.metadataWrites.get(vaultId)?.catch(() => {});
   }
 
   async readMetadata(vaultId: string): Promise<VaultMetadata | null> {
@@ -95,9 +124,12 @@ export class LocalStorage implements StorageBackend {
 
   async deleteVault(vaultId: string): Promise<boolean> {
     try {
+      const dir = this.vaultDir(vaultId);
+      // A write still under way would put the directory back.
+      await this.metadataWritten(vaultId);
       // No `force`: a missing directory must reject so the caller can tell it apart
       // from a vault that was actually removed.
-      await fsp.rm(this.vaultDir(vaultId), { recursive: true });
+      await fsp.rm(dir, { recursive: true });
       return true;
     } catch {
       return false;
@@ -116,7 +148,7 @@ export class LocalStorage implements StorageBackend {
   async holdsOnlyVaultFiles(vaultId: string): Promise<boolean> {
     try {
       const entries = await fsp.readdir(this.vaultDir(vaultId), { withFileTypes: true });
-      return entries.every((e) => e.isFile() && (e.name === DATA_FILE || e.name === META_FILE));
+      return entries.every((e) => e.isFile() && VAULT_FILES.includes(e.name));
     } catch {
       return false;
     }
