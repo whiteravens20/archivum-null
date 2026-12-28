@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { Transform, pipeline } from 'node:stream';
 import type { Readable } from 'node:stream';
+import type { MultipartFile } from '@fastify/multipart';
 import { vaultManager } from '../vault/manager.js';
 import { config } from '../config.js';
 import { verifyTurnstile } from '../middleware/turnstile.js';
@@ -42,11 +43,31 @@ function sendUploadError(request: FastifyRequest, reply: FastifyReply, err: unkn
 const UPLOAD_REQUEST_LIMIT = config.CHUNK_SIZE + 1024 * 64;
 
 /**
+ * A body that ends early or is no valid form is the client's doing, and so is a client that
+ * leaves while sending one. The parser gives neither a status, and an error without one is
+ * answered and logged as a failure of this server.
+ */
+function asClientError(err: Error & { statusCode?: number }): Error {
+  err.statusCode ??= 400;
+  return err;
+}
+
+/** The file part of an upload, or undefined when the body has none. */
+async function filePart(request: FastifyRequest): Promise<MultipartFile | undefined> {
+  try {
+    return await request.file();
+  } catch (err: unknown) {
+    throw asClientError(err as Error);
+  }
+}
+
+/**
  * A file part over the multipart size limit is not an error to the parser: it cuts
  * the part off at the limit and ends the stream as if the part were complete. Read
  * through this, such a part fails with 413, as soon as the limit is hit and at the
- * latest where it ends. What was cut short then goes down the path of every other
- * failed write, which removes it, and is never stored as a whole upload.
+ * latest where it ends, and one that the request breaks off in fails with 400. What was
+ * cut short then goes down the path of every other failed write, which removes it, and is
+ * never stored as a whole upload.
  */
 function refuseTruncated(file: Readable & { truncated: boolean }): Readable {
   const tooLarge = () =>
@@ -60,6 +81,12 @@ function refuseTruncated(file: Readable & { truncated: boolean }): Readable {
     },
   });
   file.once('limit', () => guard.destroy(tooLarge()));
+  // What goes wrong in the file itself comes from the client, and with a short body it has
+  // gone wrong before this is reached. A disk that fails ends the guard first, then the file.
+  if (file.errored) asClientError(file.errored);
+  file.once('error', (err) => {
+    if (!guard.destroyed) asClientError(err);
+  });
   // pipeline, not pipe: an error or a close on either side has to end the other.
   pipeline(file, guard, () => {});
   return guard;
@@ -75,7 +102,7 @@ export async function vaultRoutes(app: FastifyInstance): Promise<void> {
       preHandler: verifyTurnstile,
     },
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const data = await request.file();
+      const data = await filePart(request);
       if (!data) {
         return reply.status(400).send({ error: 'No file provided' });
       }
@@ -252,7 +279,7 @@ export async function vaultRoutes(app: FastifyInstance): Promise<void> {
         return reply.status(403).send({ error: 'Invalid or missing session token' });
       }
 
-      const data = await request.file();
+      const data = await filePart(request);
       if (!data) {
         return reply.status(400).send({ error: 'No chunk data provided' });
       }

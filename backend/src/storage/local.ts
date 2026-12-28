@@ -18,6 +18,13 @@ const META_FILE = 'meta.json';
 const META_DRAFT = 'meta.json.tmp';
 const VAULT_FILES: readonly string[] = [DATA_FILE, META_FILE, META_DRAFT];
 
+/**
+ * A file opened with this is on the disk when its write returns. fsync would do the same, but
+ * Node refuses it under the permission model that the image and the LXC unit start it with.
+ */
+const { O_WRONLY, O_CREAT, O_TRUNC, O_SYNC } = fs.constants;
+const WRITE_THROUGH = O_WRONLY | O_CREAT | O_TRUNC | O_SYNC;
+
 /** The disk saying that nothing has that name. Any other error leaves open what is there. */
 function isMissing(err: unknown): boolean {
   return (err as NodeJS.ErrnoException).code === 'ENOENT';
@@ -105,7 +112,7 @@ export class LocalStorage implements StorageBackend {
     const body = JSON.stringify(meta);
     const write = this.metadataWritten(vaultId).then(async () => {
       await fsp.mkdir(dir, { recursive: true });
-      await fsp.writeFile(draft, body, { encoding: 'utf-8', flush: true });
+      await fsp.writeFile(draft, body, { encoding: 'utf-8', flag: WRITE_THROUGH });
       await fsp.rename(draft, this.metaPath(vaultId));
     });
     this.metadataWrites.set(vaultId, write);

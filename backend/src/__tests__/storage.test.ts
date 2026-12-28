@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { LocalStorage } from '../storage/local.js';
 import { Readable } from 'node:stream';
+import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -95,6 +96,14 @@ describe('LocalStorage', () => {
       await write;
 
       expect((await storage.readMetadata('counted'))?.remainingDownloads).toBe(5);
+    });
+
+    it('should have the new metadata on the disk before it takes the place of the old', async () => {
+      const write = vi.spyOn(fsp, 'writeFile');
+      await storage.writeMetadata('written-through', makeMeta());
+
+      const { flag } = write.mock.calls[0][2] as { flag: number };
+      expect(flag & fs.constants.O_SYNC).toBe(fs.constants.O_SYNC);
     });
 
     it('should write after a write that failed', async () => {

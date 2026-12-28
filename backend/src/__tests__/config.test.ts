@@ -348,6 +348,8 @@ describe('validateConfig', () => {
     '10.0.0.0/8/1',
     '10.0.0.0/x',
     '<proxy-ip>',
+    '::ffff:10.0.0.0/8',
+    '0:0:0:0:0:FFFF:a00:0/96',
   ])('should reject TRUST_PROXY entry %s', async (entry) => {
     vi.stubEnv('TRUST_PROXY', `127.0.0.1,${entry}`);
     const { validateConfig } = await import('../config.js');
@@ -357,7 +359,7 @@ describe('validateConfig', () => {
   it('should accept IPs, CIDR ranges and named ranges in TRUST_PROXY', async () => {
     vi.stubEnv(
       'TRUST_PROXY',
-      '10.8.0.1, 172.18.0.0/16, fd00::/8, ::1, loopback, linklocal, uniquelocal',
+      '10.8.0.1, 172.18.0.0/16, fd00::/8, ::1, ::ffff:10.8.0.1, ::ffff:10.0.0.0/97, loopback, linklocal, uniquelocal',
     );
     vi.stubEnv('ADMIN_PASSWORD', 'secret');
     const { validateConfig } = await import('../config.js');
