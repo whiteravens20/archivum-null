@@ -128,5 +128,6 @@
   "admin.confirm": "Na pewno?",
   "admin.yes": "Tak",
   "admin.cancel": "Anuluj",
-  "admin.delete": "Usuń"
+  "admin.delete": "Usuń",
+  "admin.deleteFailed": "Sejf nie został usunięty (błąd {status}). Spróbuj ponownie."
 }

@@ -583,6 +583,8 @@ describe('VaultManager — download counter atomicity', () => {
       // is done with, while it is still in the map.
       let release!: () => void;
       const gate = new Promise<void>((resolve) => (release = resolve));
+      let moved!: () => void;
+      const inPlace = new Promise<void>((resolve) => (moved = resolve));
       const finalize = LocalStorage.prototype.finalizeChunkedUpload;
       const held = vi
         .spyOn(LocalStorage.prototype, 'finalizeChunkedUpload')
@@ -592,10 +594,12 @@ describe('VaultManager — download counter atomicity', () => {
           vaultId,
         ) {
           await finalize.call(this, uploadId, vaultId);
+          moved();
           await gate;
         });
 
       const finishing = capped.completeChunkedUpload(session.uploadId);
+      await inPlace;
       await capped.abortChunkedUpload(session.uploadId);
       release();
       await finishing;

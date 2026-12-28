@@ -168,9 +168,10 @@ export async function rateLimitPlugin(app: FastifyInstance): Promise<void> {
   const windowMs = config.RATE_LIMIT_WINDOW * 1000;
   let reportedUnknownClient = false;
 
+  // Returns every refusal, for the same reason as basicAuth.
   app.addHook('onRequest', async (request: FastifyRequest, reply: FastifyReply) => {
     const pathname = requestPath(request);
-    if (!pathname.startsWith('/api/')) return;
+    if (!pathname.startsWith('/api/')) return undefined;
 
     // `request.ip` is already resolved via Fastify's trustProxy chain.
     const client = clientKey(request.ip);
@@ -187,7 +188,7 @@ export async function rateLimitPlugin(app: FastifyInstance): Promise<void> {
 
     // Tier 1 — general API limit (guards /api/tos file I/O, vault GET, etc.)
     const generalMax = config.RATE_LIMIT_API_MAX;
-    if (!checkLimit(apiBuckets, client, network, generalMax, windowMs, reply)) return;
+    if (!checkLimit(apiBuckets, client, network, generalMax, windowMs, reply)) return reply;
 
     // Tier 2a — admin routes: a limit on failed logins, not on requests. basicAuth adds
     // to the bucket when credentials are missing or wrong, so a signed-in panel may
@@ -201,7 +202,7 @@ export async function rateLimitPlugin(app: FastifyInstance): Promise<void> {
       const lockout = adminLockout(client, now);
       if (lockout) {
         tooManyRequests(reply, lockout, now, 'Too many failed login attempts. Try again later.');
-        return;
+        return reply;
       }
     }
 
@@ -213,7 +214,7 @@ export async function rateLimitPlugin(app: FastifyInstance): Promise<void> {
       (pathname === '/api/vault/upload/init' && request.method === 'POST');
     if (isNewUpload) {
       const uploadMax = config.RATE_LIMIT_MAX;
-      if (!checkLimit(uploadBuckets, client, network, uploadMax, windowMs, reply)) return;
+      if (!checkLimit(uploadBuckets, client, network, uploadMax, windowMs, reply)) return reply;
     }
 
     // Tier 3 — download limit (prevents bulk enumeration / download exhaustion).
@@ -221,7 +222,8 @@ export async function rateLimitPlugin(app: FastifyInstance): Promise<void> {
     // still counted where a download would be, not in the looser general tier.
     if (/^\/api\/vault\/[^/]+\/download$/.test(pathname)) {
       const downloadMax = config.RATE_LIMIT_DOWNLOAD_MAX;
-      checkLimit(downloadBuckets, client, network, downloadMax, windowMs, reply);
+      if (!checkLimit(downloadBuckets, client, network, downloadMax, windowMs, reply)) return reply;
     }
+    return undefined;
   });
 }

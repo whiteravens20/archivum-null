@@ -25,7 +25,7 @@ function normaliseVersion(raw: string | undefined): string {
 
 /** Parsed semver triple, or null when the string is not a plain `vX.Y.Z`. */
 export function parseSemver(version: string): [number, number, number] | null {
-  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version.trim());
+  const match = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(version.trim());
   if (!match) return null;
   return [Number(match[1]), Number(match[2]), Number(match[3])];
 }
