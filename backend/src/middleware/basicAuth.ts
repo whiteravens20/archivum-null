@@ -20,27 +20,32 @@ function safeCompare(supplied: string, expected: string): boolean {
 }
 
 /** A login that failed: counted against the client, then refused. */
-function refuse(request: FastifyRequest, reply: FastifyReply, error: string): void {
+function refuse(request: FastifyRequest, reply: FastifyReply, error: string): FastifyReply {
   if (recordAdminAuthFailure(clientKey(request.ip))) {
     request.log.warn(
       'Failed admin logins from all clients together reached their limit: the admin panel refuses everyone until the rate-limit window ends. Someone may be guessing the password from many addresses.',
     );
   }
   reply.header('WWW-Authenticate', 'Basic realm="Archivum Null Admin"');
-  reply.status(401).send({ error });
+  return reply.status(401).send({ error });
 }
 
-export async function basicAuth(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+/**
+ * Every refusal is returned, which is how a hook tells Fastify that the request ends there.
+ * Only sent, it went on to the route whenever the answer took longer than the hook.
+ */
+export async function basicAuth(
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<FastifyReply | undefined> {
   const auth = request.headers.authorization;
 
   if (!config.ADMIN_PASSWORD || config.ADMIN_PASSWORD === 'CHANGE_ME_IMMEDIATELY') {
-    reply.status(403).send({ error: 'Admin panel is disabled. Set ADMIN_PASSWORD.' });
-    return;
+    return reply.status(403).send({ error: 'Admin panel is disabled. Set ADMIN_PASSWORD.' });
   }
 
   if (!auth || !auth.startsWith('Basic ')) {
-    refuse(request, reply, 'Authentication required');
-    return;
+    return refuse(request, reply, 'Authentication required');
   }
 
   const decoded = Buffer.from(auth.slice(6), 'base64').toString('utf-8');
@@ -51,7 +56,6 @@ export async function basicAuth(request: FastifyRequest, reply: FastifyReply): P
   // that could reveal whether the username alone was correct.
   const userOk = safeCompare(user, config.ADMIN_USER);
   const passOk = safeCompare(pass, config.ADMIN_PASSWORD);
-  if (!userOk || !passOk) {
-    refuse(request, reply, 'Invalid credentials');
-  }
+  if (!userOk || !passOk) return refuse(request, reply, 'Invalid credentials');
+  return undefined;
 }

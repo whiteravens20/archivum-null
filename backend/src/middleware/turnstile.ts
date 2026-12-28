@@ -10,8 +10,12 @@ interface TurnstileResponse {
   action?: string;
 }
 
-export async function verifyTurnstile(request: FastifyRequest, reply: FastifyReply): Promise<void> {
-  if (!config.TURNSTILE_ENABLED) return;
+/** Returns every refusal, for the same reason as basicAuth. */
+export async function verifyTurnstile(
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<FastifyReply | undefined> {
+  if (!config.TURNSTILE_ENABLED) return undefined;
 
   // Fastify types headers as string | string[] | undefined; the custom header is always a single string.
   // The body type is unknown at this point — we only need the turnstileToken field.
@@ -20,8 +24,7 @@ export async function verifyTurnstile(request: FastifyRequest, reply: FastifyRep
     ((request.body as Record<string, unknown>)?.turnstileToken as string);
 
   if (!token) {
-    reply.status(403).send({ error: 'Missing captcha token' });
-    return;
+    return reply.status(403).send({ error: 'Missing captcha token' });
   }
 
   try {
@@ -42,8 +45,7 @@ export async function verifyTurnstile(request: FastifyRequest, reply: FastifyRep
 
     if (!data.success) {
       request.log.warn({ errors: data['error-codes'] }, 'Turnstile verification failed');
-      reply.status(403).send({ error: 'Captcha verification failed' });
-      return;
+      return reply.status(403).send({ error: 'Captcha verification failed' });
     }
 
     // Validate hostname to prevent token reuse from a different site.
@@ -53,8 +55,7 @@ export async function verifyTurnstile(request: FastifyRequest, reply: FastifyRep
         { expected: config.TURNSTILE_HOSTNAME, got: data.hostname },
         'Turnstile hostname mismatch',
       );
-      reply.status(403).send({ error: 'Captcha verification failed' });
-      return;
+      return reply.status(403).send({ error: 'Captcha verification failed' });
     }
   } catch (err) {
     const isTimeout = err instanceof DOMException && err.name === 'TimeoutError';
@@ -62,6 +63,7 @@ export async function verifyTurnstile(request: FastifyRequest, reply: FastifyRep
       err,
       isTimeout ? 'Turnstile API call timed out' : 'Turnstile API call failed',
     );
-    reply.status(isTimeout ? 504 : 500).send({ error: 'Captcha service unavailable' });
+    return reply.status(isTimeout ? 504 : 500).send({ error: 'Captcha service unavailable' });
   }
+  return undefined;
 }
