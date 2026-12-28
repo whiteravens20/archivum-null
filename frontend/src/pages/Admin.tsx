@@ -36,6 +36,15 @@ interface VersionInfo {
   uptime: number;
 }
 
+/**
+ * The credentials the way the server reads them: UTF-8, then base64. btoa() takes no
+ * character beyond Latin-1, and a password may have some.
+ */
+function basicToken(username: string, password: string): string {
+  const bytes = new TextEncoder().encode(`${username}:${password}`);
+  return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''));
+}
+
 /** The setting that turns the update check on, named where the panel says it is off. */
 const UPDATE_CHECK_SETTING = 'UPDATE_CHECK_ENABLED=true';
 
@@ -136,8 +145,7 @@ export default function Admin() {
 
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
-    const token = btoa(`${username}:${password}`);
-    setAuth(token);
+    setAuth(basicToken(username, password));
     setAuthenticated(true);
   };
 
