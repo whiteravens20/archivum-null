@@ -485,18 +485,22 @@ export class VaultManager {
       session.writing = false;
       throw err;
     }
-    this.releaseSessionAccounting(session);
     uploadSessions.delete(uploadId);
 
-    return this.registerVault({
-      vaultId,
-      ciphertextSize: session.receivedBytes,
-      chunkPlaintextSize: session.chunkPlaintextSize,
-      createdAt: now,
-      expiresAt: now + session.ttl * 1000,
-      remainingDownloads: session.maxDownloads,
-      maxDownloads: session.maxDownloads,
-    });
+    try {
+      return await this.registerVault({
+        vaultId,
+        ciphertextSize: session.receivedBytes,
+        chunkPlaintextSize: session.chunkPlaintextSize,
+        createdAt: now,
+        expiresAt: now + session.ttl * 1000,
+        remainingDownloads: session.maxDownloads,
+        maxDownloads: session.maxDownloads,
+      });
+    } finally {
+      // Held until the vault is in the map, as for a single-request upload
+      this.releaseSessionAccounting(session);
+    }
   }
 
   async abortChunkedUpload(uploadId: string): Promise<void> {
