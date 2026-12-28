@@ -16,6 +16,13 @@ const vaults = new Map<string, VaultMetadata>();
 const uploadSessions = new Map<string, ChunkedUploadSession>();
 
 /**
+ * Downloads that were granted and are not over yet, per vault. The one that takes the last
+ * slot can finish while an earlier one has still to open the file, so the vault goes when
+ * the last of them is over.
+ */
+const activeDownloads = new Map<string, number>();
+
+/**
  * Bytes held for uploads that are not vaults yet: the declared size of every open
  * chunked session, and of every single-request upload while it is being written.
  * Without it, uploads that overlap would each pass the quota check on their own and
@@ -144,8 +151,12 @@ export class VaultManager {
   private async purgeExpired(): Promise<void> {
     const now = Date.now();
 
+    // One without downloads left is deleted by the end of the last of them.
     const expiredVaults = Array.from(vaults.entries())
-      .filter(([, meta]) => meta.expiresAt <= now || meta.remainingDownloads <= 0)
+      .filter(
+        ([id, meta]) =>
+          meta.expiresAt <= now || (meta.remainingDownloads <= 0 && !activeDownloads.has(id)),
+      )
       .map(([id]) => this.deleteVault(id));
 
     const expiredSessions = Array.from(uploadSessions.entries())
@@ -522,11 +533,32 @@ export class VaultManager {
       // Do NOT call deleteVault() here. A concurrent consumeDownload may have
       // just decremented remainingDownloads to 0 and is still opening / streaming
       // the file. Triggering an immediate rm() would race with that open, causing
-      // ENOENT errors. Instead, rely on stream 'end' handlers and purgeExpired()
+      // ENOENT errors. Instead, rely on the end of the last download and purgeExpired()
       // (every 60 s) for physical cleanup.
       return undefined;
     }
     return meta;
+  }
+
+  /**
+   * Count a download in progress. The function it gives back ends it, once however often it
+   * is called, and deletes a vault whose last download this was.
+   */
+  private holdForDownload(meta: VaultMetadata): () => void {
+    const { vaultId } = meta;
+    activeDownloads.set(vaultId, (activeDownloads.get(vaultId) ?? 0) + 1);
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false;
+      const others = (activeDownloads.get(vaultId) ?? 1) - 1;
+      if (others > 0) {
+        activeDownloads.set(vaultId, others);
+        return;
+      }
+      activeDownloads.delete(vaultId);
+      if (meta.remainingDownloads <= 0) this.deleteVault(vaultId).catch(() => {});
+    };
   }
 
   async consumeDownload(
@@ -544,11 +576,13 @@ export class VaultManager {
     // the slot has already been consumed.  That is acceptable — a corrupt vault
     // would be deleted regardless, and the damage is bounded to a single slot.
     meta.remainingDownloads -= 1;
+    const release = this.holdForDownload(meta);
     try {
       await storage.writeMetadata(vaultId, meta);
     } catch (err) {
       // Nothing is delivered, and the disk still holds the old count.
       meta.remainingDownloads += 1;
+      release();
       throw err;
     }
 
@@ -557,20 +591,13 @@ export class VaultManager {
       // File missing despite valid metadata — storage is corrupt.
       // Delete the vault; we intentionally do NOT restore the counter because
       // the vault is irrecoverable and will never serve further downloads.
+      release();
       await this.deleteVault(vaultId);
       return null;
     }
 
-    // Schedule deletion if no downloads remain
-    if (meta.remainingDownloads <= 0) {
-      // Delete after stream ends
-      stream.on('end', () => {
-        this.deleteVault(vaultId).catch(() => {});
-      });
-      stream.on('error', () => {
-        this.deleteVault(vaultId).catch(() => {});
-      });
-    }
+    // Read to its end, failed, or closed because the client went away
+    for (const over of ['end', 'error', 'close']) stream.once(over, release);
 
     return { stream, meta };
   }
