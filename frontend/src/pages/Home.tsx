@@ -16,8 +16,8 @@ import { ApiError } from '../api/errors.ts';
 import { DEFAULT_TAGLINE, getBranding } from '../branding.ts';
 import { formatBytes } from '../format.ts';
 import { useI18n, type TextKey } from '../i18n/i18n.ts';
+import { ttlOptions } from '../ttl.ts';
 
-const TTL_OPTION_VALUES = [300, 1800, 3600, 21600, 86400, 259200, 604800];
 const DOWNLOAD_OPTION_VALUES = [1, 3, 5, 10, 25, 50, 100];
 
 function nearestInList(value: number, list: number[]): number {
@@ -31,6 +31,7 @@ interface RuntimeConfig {
   chunkSize: number;
   cryptoChunkSize: number;
   defaultTtl: number;
+  maxTtl: number;
   defaultMaxDownloads: number;
   turnstileSiteKey: string;
   turnstileEnabled: boolean;
@@ -42,6 +43,7 @@ const DEFAULT_CONFIG: RuntimeConfig = {
   // 28 bytes under 5 MB, like the server's default: two encrypted chunks fill one request
   cryptoChunkSize: 5 * 1024 * 1024 - 28,
   defaultTtl: 86400,
+  maxTtl: 604800,
   defaultMaxDownloads: 10,
   turnstileSiteKey: '0x0000000000000000000000',
   turnstileEnabled: false,
@@ -64,6 +66,7 @@ function parseRuntimeConfig(raw: unknown): RuntimeConfig | null {
     chunkSize,
     cryptoChunkSize,
     defaultTtl,
+    maxTtl,
     defaultMaxDownloads,
     turnstileSiteKey,
     turnstileEnabled,
@@ -84,6 +87,8 @@ function parseRuntimeConfig(raw: unknown): RuntimeConfig | null {
     chunkSize,
     cryptoChunkSize,
     defaultTtl,
+    // A response the browser kept from before an update of the server has none
+    maxTtl: isPositiveInteger(maxTtl) ? maxTtl : DEFAULT_CONFIG.maxTtl,
     defaultMaxDownloads,
     turnstileSiteKey,
     turnstileEnabled,
@@ -143,7 +148,8 @@ export default function Home() {
         const cfg = parseRuntimeConfig(raw);
         if (!cfg) return; // keep the defaults
         setRuntimeConfig(cfg);
-        setTtl(nearestInList(cfg.defaultTtl, TTL_OPTION_VALUES));
+        const times = ttlOptions(cfg.maxTtl).map((option) => option.value);
+        setTtl(nearestInList(cfg.defaultTtl, times));
         setMaxDownloads(nearestInList(cfg.defaultMaxDownloads, DOWNLOAD_OPTION_VALUES));
       })
       .catch(() => {
@@ -357,6 +363,7 @@ export default function Home() {
 
               <VaultConfig
                 ttl={ttl}
+                maxTtl={runtimeConfig.maxTtl}
                 maxDownloads={maxDownloads}
                 onTtlChange={setTtl}
                 onMaxDownloadsChange={setMaxDownloads}
