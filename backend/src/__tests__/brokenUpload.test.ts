@@ -94,6 +94,37 @@ describe('an upload that breaks off or is no valid form', () => {
     expect(errors()).toEqual([]);
   });
 
+  // The next two bodies never get past the parser, so its version in the lockfile decides.
+  it('is answered when a boundary cuts off the headers of a part', async () => {
+    const answer = await app.inject({
+      method: 'POST',
+      url: '/api/vault',
+      headers: FORM,
+      payload: `--${BOUNDARY}\r\nContent-Disposition: form-data; name="file"\r\n--${BOUNDARY}--\r\n`,
+    });
+
+    expect(answer.statusCode).toBe(400);
+  });
+
+  it('does not stop the server when it ends in a part past the limit on parts', async () => {
+    // An error that nobody catches ends the server. A test run outlives it, so ask for it.
+    const uncaught = vi.fn();
+    process.on('uncaughtException', uncaught);
+    const part = `--${BOUNDARY}\r\nContent-Type: text/plain\r\n\r\n`;
+
+    const answer = await app.inject({
+      method: 'POST',
+      url: '/api/vault',
+      headers: FORM,
+      payload: `${`${part}x\r\n`.repeat(1001)}${part}cut off he`,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    process.off('uncaughtException', uncaught);
+
+    expect(answer.statusCode).toBe(413);
+    expect(uncaught).not.toHaveBeenCalled();
+  });
+
   it('is refused as a chunk, and the chunk can be sent again', async () => {
     const { uploadId, sessionToken } = await open(5000);
     const send = (payload: string) =>
