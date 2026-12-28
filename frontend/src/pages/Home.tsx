@@ -197,6 +197,11 @@ export default function Home() {
     setTurnstileToken(undefined);
   }, []);
 
+  const handleFileSelect = useCallback((selected: File) => {
+    setFile(selected);
+    setError(null); // said about the file before it
+  }, []);
+
   const handleReset = () => {
     setFile(null);
     setStage('idle');
@@ -338,7 +343,7 @@ export default function Home() {
         /* Upload form */
         <div className="space-y-6">
           <UploadZone
-            onFileSelect={setFile}
+            onFileSelect={handleFileSelect}
             maxSize={runtimeConfig.maxFileSize}
             disabled={stage !== 'idle'}
           />
@@ -353,7 +358,7 @@ export default function Home() {
                 </div>
                 {stage === 'idle' && (
                   <button
-                    onClick={() => setFile(null)}
+                    onClick={handleReset}
                     className="text-vault-subtle hover:text-vault-text-soft text-sm ml-4"
                   >
                     ✕
