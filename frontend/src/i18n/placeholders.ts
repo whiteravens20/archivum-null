@@ -22,4 +22,5 @@ export const PLACEHOLDERS = {
   'admin.updateCheckOff': ['setting'],
   'admin.vaultList': ['count'],
   'admin.vaultDetails': ['size', 'remaining', 'max', 'date'],
+  'admin.deleteFailed': ['status'],
 } as const;

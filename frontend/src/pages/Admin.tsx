@@ -62,6 +62,8 @@ export default function Admin() {
   const [password, setPassword] = useState('');
   // vaultId pending inline confirmation, null = none
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
+  // Why the last deletion did not happen. Beside the list, which still has the vault
+  const [deleteError, setDeleteError] = useState<Message | null>(null);
   // Seconds until the server lifts a rate limit, while one is in force
   const [rateLimited, setRateLimited] = useState<number | null>(null);
   // Whether this login has shown data yet. A rate limit before that is the login being
@@ -149,21 +151,23 @@ export default function Admin() {
     setAuthenticated(true);
   };
 
+  const signOut = useCallback(() => {
+    signedIn.current = false;
+    setDeleteError(null);
+    setAuthenticated(false);
+  }, []);
+
   useEffect(() => {
     if (!authenticated) return;
     const poll = async () => {
-      const ok = await fetchData();
-      if (!ok) {
-        signedIn.current = false;
-        setAuthenticated(false);
-      }
+      if (!(await fetchData())) signOut();
     };
     void poll();
     const interval = setInterval(() => {
       void poll();
     }, 10_000);
     return () => clearInterval(interval);
-  }, [authenticated, fetchData]);
+  }, [authenticated, fetchData, signOut]);
 
   useEffect(() => {
     if (!authenticated) return;
@@ -179,16 +183,25 @@ export default function Admin() {
 
   const handleDeleteConfirmed = async (vaultId: string) => {
     setPendingDelete(null);
+    setDeleteError(null);
     try {
       const res = await fetch(`/api/admin/vaults/${vaultId}`, {
         method: 'DELETE',
         headers: authHeader(),
       });
-      if (res.ok) {
-        await fetchData();
+      if (res.status === 401) {
+        setError({ key: 'admin.authFailed' });
+        signOut();
+        return;
       }
+      // 404: it expired or was downloaded since the list was loaded, so it is gone as well
+      if (!res.ok && res.status !== 404) {
+        setDeleteError({ key: 'admin.deleteFailed', vars: { status: res.status } });
+        return;
+      }
+      if (!(await fetchData())) signOut();
     } catch {
-      // ignore
+      setDeleteError({ key: 'admin.noAnswer' });
     }
   };
 
@@ -386,6 +399,15 @@ export default function Admin() {
                   <p className="text-[10px] text-vault-subtle mt-1">{version.error}</p>
                 )}
               </div>
+            </div>
+          )}
+
+          {deleteError && (
+            <div
+              role="alert"
+              className="mb-6 rounded-lg border border-vault-danger-fill/30 bg-vault-danger-fill/10 p-4 text-sm text-vault-danger"
+            >
+              {message(deleteError)}
             </div>
           )}
 
