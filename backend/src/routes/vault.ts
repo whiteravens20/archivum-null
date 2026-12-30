@@ -92,6 +92,18 @@ function refuseTruncated(file: Readable & { truncated: boolean }): Readable {
   return guard;
 }
 
+/**
+ * Read what is left of an upload that was refused, and keep none of it. One refused before
+ * it was read still has its file waiting. One given up while it was read, over the limit or
+ * for a disk that failed, has no file any more: the parser has let go of the request, and
+ * nobody reads the rest. Left so, the connection takes no further request, the next try of
+ * the same upload among them, until it times out more than a minute later.
+ */
+function drain(request: FastifyRequest, body: Readable): void {
+  body.resume();
+  request.raw.resume();
+}
+
 export async function vaultRoutes(app: FastifyInstance): Promise<void> {
   // Upload (create vault)
   // A single-request upload carries what fits into one chunk; anything larger is
@@ -145,8 +157,7 @@ export async function vaultRoutes(app: FastifyInstance): Promise<void> {
           ciphertextSize: meta.ciphertextSize,
         });
       } catch (err: unknown) {
-        // An upload refused before it was read still has its body waiting. Drain it.
-        body.resume();
+        drain(request, body);
         // Narrow unknown error to Error with an optional statusCode set by the vault manager.
         const error = err as Error & { statusCode?: number };
         if (error.statusCode === 413) {
@@ -300,9 +311,7 @@ export async function vaultRoutes(app: FastifyInstance): Promise<void> {
           nextChunkIndex: session.nextChunkIndex,
         });
       } catch (err: unknown) {
-        // A refused chunk never reached storage, so its body is still unread. Drain it,
-        // or the connection is left waiting on a request nobody will finish reading.
-        body.resume();
+        drain(request, body);
         return sendUploadError(request, reply, err);
       }
     },
