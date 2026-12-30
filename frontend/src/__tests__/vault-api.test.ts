@@ -352,7 +352,9 @@ describe('vault API client', () => {
       return calls;
     }
 
-    beforeEach(() => {
+    beforeEach(async () => {
+      // Loaded before the clock is the test's own, or the first test here waits in vain.
+      await import('../api/vault.js');
       vi.useFakeTimers({ shouldAdvanceTime: true });
     });
 

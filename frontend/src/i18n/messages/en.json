@@ -18,6 +18,7 @@
   "home.captchaExpired": "CAPTCHA expired — please reload and try again",
   "home.uploading": "Encrypting & uploading...",
   "home.cancel": "Cancel upload",
+  "home.removeFile": "Remove file",
   "home.returnToMain": "← Return to main page",
   "home.waitingForCaptcha": "Waiting for CAPTCHA...",
   "home.encryptAndUpload": "Encrypt & Upload",

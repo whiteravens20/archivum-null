@@ -126,7 +126,8 @@ jobs:
         run: shellcheck scripts/*.sh .github/scripts/*.sh
 
       # What can be checked of the LXC installer without a Proxmox host: the service
-      # unit it writes, rated by systemd itself, and that it is one function.
+      # unit it writes, rated by systemd itself, that it is one function, and what an
+      # update installs.
       - name: Installer
         run: .github/scripts/test-installer.sh
 

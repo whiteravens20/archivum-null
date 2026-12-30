@@ -86,11 +86,11 @@ describe('crypto/encrypt', () => {
     });
 
     it('should cut a name that is too long between two characters, never inside one', () => {
-      // 130 four-byte characters are 520 bytes; the limit of 510 falls inside the 128th
-      const header = buildMetadataHeader('😀'.repeat(130), 'text/plain');
+      // 200 four-byte characters are 800 bytes; the limit of 765 falls inside the 192nd
+      const header = buildMetadataHeader('😀'.repeat(200), 'text/plain');
       const parsed = parseMetadataHeader(header);
 
-      expect(parsed.filename).toBe('😀'.repeat(127));
+      expect(parsed.filename).toBe('😀'.repeat(191));
       expect(parsed.filename).not.toContain('\uFFFD');
       expect(parsed.mimeType).toBe('text/plain');
     });

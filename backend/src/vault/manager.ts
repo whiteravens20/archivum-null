@@ -50,8 +50,8 @@ export const UPLOAD_SESSION_IDLE_MS = 15 * 60_000;
 const sessionSecret = randomBytes(32);
 
 // Max bytes the client-side metadata header can occupy:
-// 2 (nameLen) + 510 (MAX_NAME_BYTES) + 2 (mimeLen) + 254 (MAX_MIME_BYTES)
-const MAX_METADATA_HEADER = 768;
+// 2 (nameLen) + 765 (MAX_NAME_BYTES) + 2 (mimeLen) + 254 (MAX_MIME_BYTES)
+const MAX_METADATA_HEADER = 1023;
 
 // Every vault and upload id is a nanoid of this length.
 const ID_LENGTH = 24;
@@ -607,7 +607,7 @@ export class VaultManager {
     let stream: Readable | null;
     try {
       await storage.writeMetadata(vaultId, meta);
-      stream = await storage.readFile(vaultId);
+      stream = await storage.readFile(vaultId, meta.ciphertextSize);
     } catch (err) {
       // The disk refused and nothing is delivered, so the download is given back. The disk
       // can have the lower count by now, and a start would delete a vault with none left.
@@ -619,7 +619,7 @@ export class VaultManager {
     }
 
     if (!stream) {
-      // File missing despite valid metadata — storage is corrupt.
+      // File missing or cut short despite valid metadata — storage is corrupt.
       // Delete the vault; we intentionally do NOT restore the counter because
       // the vault is irrecoverable and will never serve further downloads.
       release();

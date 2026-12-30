@@ -419,7 +419,8 @@ ref="${ARCHIVUM_REF:-$(newest_release)}"
 
 current=$(sed -n 's/^APP_VERSION=//p' "$ENV_FILE" | tail -1)
 unit=/etc/systemd/system/archivum-null.service
-if [[ "$current" == "$ref" && -f "$INSTALL_DIR/backend/dist/index.js" ]] \
+# Only a release is known by its name: a branch moves under the one it has.
+if [[ "$current" == "$ref" && "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && -f "$INSTALL_DIR/backend/dist/index.js" ]] \
    && grep -q '^User=archivum$' "$unit" 2>/dev/null && grep -q -- '--permission' "$unit" 2>/dev/null; then
   echo "INSTALLED_REF=$ref"
   echo "UNCHANGED=yes"

@@ -90,7 +90,7 @@ describe('Home', () => {
     act(() => widget.render.mock.calls[0][1].callback('token-1'));
     expect(screen.getByRole('button', { name: 'Encrypt & Upload' })).toBeEnabled();
 
-    fireEvent.click(screen.getByRole('button', { name: '✕' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove file' }));
     expect(widget.remove).toHaveBeenCalledWith('widget-1');
 
     await chooseFile(container, 'second.pdf');
@@ -125,7 +125,7 @@ describe('Home', () => {
     expect(errorEl).not.toBeNull();
     const errorText = errorEl!.textContent!;
 
-    fireEvent.click(screen.getByRole('button', { name: '✕' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove file' }));
     await chooseFile(container, 'second.pdf');
     expect(widget.render).toHaveBeenCalledTimes(2);
     expect(screen.queryByText(errorText)).not.toBeInTheDocument();

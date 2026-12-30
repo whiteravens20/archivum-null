@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { useI18n } from '../i18n/i18n.ts';
 import { ttlOptions } from '../ttl.ts';
 
@@ -22,13 +23,18 @@ export default function VaultConfig({
   disabled,
 }: VaultConfigProps) {
   const { t, plural } = useI18n();
+  const id = useId();
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <div>
-        <label className="block text-xs text-vault-muted mb-2 uppercase tracking-wider">
+        <label
+          htmlFor={`${id}-ttl`}
+          className="block text-xs text-vault-muted mb-2 uppercase tracking-wider"
+        >
           {t('vaultConfig.expiresAfter')}
         </label>
         <select
+          id={`${id}-ttl`}
           value={ttl}
           onChange={(e) => onTtlChange(Number(e.target.value))}
           disabled={disabled}
@@ -45,10 +51,14 @@ export default function VaultConfig({
       </div>
 
       <div>
-        <label className="block text-xs text-vault-muted mb-2 uppercase tracking-wider">
+        <label
+          htmlFor={`${id}-downloads`}
+          className="block text-xs text-vault-muted mb-2 uppercase tracking-wider"
+        >
           {t('vaultConfig.maxDownloads')}
         </label>
         <select
+          id={`${id}-downloads`}
           value={maxDownloads}
           onChange={(e) => onMaxDownloadsChange(Number(e.target.value))}
           disabled={disabled}

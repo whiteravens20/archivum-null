@@ -40,10 +40,19 @@ export class LocalStorage implements StorageBackend {
     await fsp.mkdir(this.basePath, { recursive: true });
   }
 
-  private vaultDir(vaultId: string): string {
+  /**
+   * The name of a vault's directory, or null when no vault could be called that. One beside
+   * the vaults can have any name.
+   */
+  private dirName(vaultId: string): string | null {
     // Sanitize vaultId to prevent path traversal
     const safe = vaultId.replace(/[^a-zA-Z0-9_-]/g, '');
-    if (!safe || safe !== vaultId || safe === UPLOADS_DIR) throw new Error('Invalid vault ID');
+    return safe && safe === vaultId && safe !== UPLOADS_DIR ? safe : null;
+  }
+
+  private vaultDir(vaultId: string): string {
+    const safe = this.dirName(vaultId);
+    if (!safe) throw new Error('Invalid vault ID');
     return path.join(this.basePath, safe);
   }
 
@@ -86,9 +95,13 @@ export class LocalStorage implements StorageBackend {
     return size;
   }
 
-  async readFile(vaultId: string): Promise<Readable | null> {
+  async readFile(vaultId: string, size?: number): Promise<Readable | null> {
     const filePath = this.dataPath(vaultId);
     try {
+      // The metadata is on the disk when its write returns, the file only some seconds
+      // later. A power cut in between leaves one that is empty or too short, and a client
+      // that was promised more bytes would wait for the rest until the connection ends.
+      if (size !== undefined && (await fsp.stat(filePath)).size !== size) return null;
       // Opened here. A stream made from a path opens it later, and would fail on its way
       // to the client, with the download taken.
       const file = await fsp.open(filePath);
@@ -129,6 +142,7 @@ export class LocalStorage implements StorageBackend {
   }
 
   async readMetadata(vaultId: string): Promise<VaultMetadata | null> {
+    if (!this.dirName(vaultId)) return null; // `lost+found`, where the path is a volume
     let raw: string;
     try {
       raw = await fsp.readFile(this.metaPath(vaultId), 'utf-8');
@@ -144,12 +158,8 @@ export class LocalStorage implements StorageBackend {
   }
 
   async deleteVault(vaultId: string): Promise<boolean> {
-    let dir: string;
-    try {
-      dir = this.vaultDir(vaultId);
-    } catch {
-      return false; // no vault is called that
-    }
+    if (!this.dirName(vaultId)) return false;
+    const dir = this.vaultDir(vaultId);
     // A write still under way would put the directory back.
     await this.metadataWritten(vaultId);
     try {
@@ -174,6 +184,7 @@ export class LocalStorage implements StorageBackend {
   }
 
   async holdsOnlyVaultFiles(vaultId: string): Promise<boolean> {
+    if (!this.dirName(vaultId)) return false;
     try {
       const entries = await fsp.readdir(this.vaultDir(vaultId), { withFileTypes: true });
       return entries.every((e) => e.isFile() && VAULT_FILES.includes(e.name));
