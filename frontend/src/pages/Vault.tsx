@@ -165,7 +165,12 @@ export default function Vault() {
       // Refresh vault info to reflect the consumed download
       getVaultInfo(vaultId)
         .then(setInfo)
-        .catch(() => {}); // non-fatal: vault may already be deleted
+        .catch((err) => {
+          // Not there any more: this was the last download. Anything else is not fatal.
+          if (err instanceof ApiError && err.status === 404) {
+            setInfo({ ...info, remainingDownloads: 0 });
+          }
+        });
     } catch (err) {
       // A refused request has a status. Anything else went wrong between the
       // ciphertext and the file: the key, the header, a chunk that does not decrypt.
@@ -310,7 +315,11 @@ export default function Vault() {
             {/* Download button */}
             <button
               onClick={handleDownload}
-              disabled={(stage !== 'ready' && stage !== 'done') || !keyFragment}
+              disabled={
+                (stage !== 'ready' && stage !== 'done') ||
+                !keyFragment ||
+                info.remainingDownloads < 1
+              }
               className="w-full py-3 bg-vault-accent text-vault-on-accent rounded-lg font-medium
                        hover:bg-vault-accent/90 transition-colors
                        disabled:opacity-50 disabled:cursor-not-allowed"
