@@ -40,11 +40,15 @@ export class LocalStorage implements StorageBackend {
     await fsp.mkdir(this.basePath, { recursive: true });
   }
 
+  /** Whether a vault could have that name. A directory beside the vaults can have any. */
+  private isVaultId(name: string): boolean {
+    return /^[a-zA-Z0-9_-]+$/.test(name) && name !== UPLOADS_DIR;
+  }
+
   private vaultDir(vaultId: string): string {
-    // Sanitize vaultId to prevent path traversal
-    const safe = vaultId.replace(/[^a-zA-Z0-9_-]/g, '');
-    if (!safe || safe !== vaultId || safe === UPLOADS_DIR) throw new Error('Invalid vault ID');
-    return path.join(this.basePath, safe);
+    // Nothing else becomes part of a path: it could lead out of the storage directory
+    if (!this.isVaultId(vaultId)) throw new Error('Invalid vault ID');
+    return path.join(this.basePath, vaultId);
   }
 
   private dataPath(vaultId: string): string {
@@ -129,6 +133,7 @@ export class LocalStorage implements StorageBackend {
   }
 
   async readMetadata(vaultId: string): Promise<VaultMetadata | null> {
+    if (!this.isVaultId(vaultId)) return null; // `lost+found`, where the path is a volume
     let raw: string;
     try {
       raw = await fsp.readFile(this.metaPath(vaultId), 'utf-8');
@@ -144,12 +149,8 @@ export class LocalStorage implements StorageBackend {
   }
 
   async deleteVault(vaultId: string): Promise<boolean> {
-    let dir: string;
-    try {
-      dir = this.vaultDir(vaultId);
-    } catch {
-      return false; // no vault is called that
-    }
+    if (!this.isVaultId(vaultId)) return false;
+    const dir = this.vaultDir(vaultId);
     // A write still under way would put the directory back.
     await this.metadataWritten(vaultId);
     try {
@@ -174,6 +175,7 @@ export class LocalStorage implements StorageBackend {
   }
 
   async holdsOnlyVaultFiles(vaultId: string): Promise<boolean> {
+    if (!this.isVaultId(vaultId)) return false;
     try {
       const entries = await fsp.readdir(this.vaultDir(vaultId), { withFileTypes: true });
       return entries.every((e) => e.isFile() && VAULT_FILES.includes(e.name));
