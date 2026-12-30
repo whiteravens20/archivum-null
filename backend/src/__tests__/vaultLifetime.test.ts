@@ -152,7 +152,7 @@ describe('the lifetime of a vault', () => {
 
   it('begins for the largest file there may be, with room for its name, and for none above', async () => {
     // The name and the type of a file go before it, and 28 bytes come with each chunk.
-    const largest = MAX_FILE_SIZE + 768 + 28;
+    const largest = MAX_FILE_SIZE + 1023 + 28;
     const tooLarge = largest + 1;
     const inOneRequest = (size: number) => manager.createVault(content(size), HOUR, 1);
 

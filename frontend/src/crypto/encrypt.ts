@@ -36,7 +36,7 @@ const GCM_TAG_LENGTH = 16;
 export const PER_CHUNK_OVERHEAD = IV_LENGTH + GCM_TAG_LENGTH; // 28
 
 /** Maximum byte lengths accepted when encoding/decoding header fields */
-const MAX_NAME_BYTES = 510; // ~255 chars worst-case UTF-8
+const MAX_NAME_BYTES = 765; // the 255 UTF-16 units a file name can have, at up to 3 bytes each
 const MAX_MIME_BYTES = 254;
 
 /** Generate a 256-bit AES key */

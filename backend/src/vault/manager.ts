@@ -50,8 +50,8 @@ export const UPLOAD_SESSION_IDLE_MS = 15 * 60_000;
 const sessionSecret = randomBytes(32);
 
 // Max bytes the client-side metadata header can occupy:
-// 2 (nameLen) + 510 (MAX_NAME_BYTES) + 2 (mimeLen) + 254 (MAX_MIME_BYTES)
-const MAX_METADATA_HEADER = 768;
+// 2 (nameLen) + 765 (MAX_NAME_BYTES) + 2 (mimeLen) + 254 (MAX_MIME_BYTES)
+const MAX_METADATA_HEADER = 1023;
 
 // Every vault and upload id is a nanoid of this length.
 const ID_LENGTH = 24;
