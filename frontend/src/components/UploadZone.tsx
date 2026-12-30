@@ -47,7 +47,8 @@ export default function UploadZone({ onFileSelect, maxSize, disabled }: UploadZo
 
   const handleDragLeave = useCallback((e: React.DragEvent) => {
     e.preventDefault();
-    dragCounter.current -= 1;
+    // Not below none: what came in while the zone was closed was not counted.
+    dragCounter.current = Math.max(0, dragCounter.current - 1);
     if (dragCounter.current === 0) setIsDragOver(false);
   }, []);
 
