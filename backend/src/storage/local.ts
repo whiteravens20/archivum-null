@@ -90,9 +90,13 @@ export class LocalStorage implements StorageBackend {
     return size;
   }
 
-  async readFile(vaultId: string): Promise<Readable | null> {
+  async readFile(vaultId: string, size?: number): Promise<Readable | null> {
     const filePath = this.dataPath(vaultId);
     try {
+      // The metadata is on the disk when its write returns, the file only some seconds
+      // later. A power cut in between leaves one that is empty or too short, and a client
+      // that was promised more bytes would wait for the rest until the connection ends.
+      if (size !== undefined && (await fsp.stat(filePath)).size !== size) return null;
       // Opened here. A stream made from a path opens it later, and would fail on its way
       // to the client, with the download taken.
       const file = await fsp.open(filePath);

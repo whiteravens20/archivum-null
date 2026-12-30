@@ -9,7 +9,8 @@ import type { VaultMetadata } from '../vault/types.js';
 export interface StorageBackend {
   init(): Promise<void>;
   writeFile(vaultId: string, stream: Readable, maxSize?: number): Promise<number>;
-  readFile(vaultId: string): Promise<Readable | null>;
+  /** Null as well for a file that is not of the given size: nothing could decrypt it. */
+  readFile(vaultId: string, size?: number): Promise<Readable | null>;
   writeMetadata(vaultId: string, meta: VaultMetadata): Promise<void>;
   readMetadata(vaultId: string): Promise<VaultMetadata | null>;
   deleteVault(vaultId: string): Promise<boolean>;
