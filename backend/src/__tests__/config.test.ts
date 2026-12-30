@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 describe('config', () => {
   beforeEach(() => {
     vi.unstubAllEnvs();
+    vi.resetModules();
   });
 
   it('should use default values when env vars are not set', async () => {
