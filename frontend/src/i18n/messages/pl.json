@@ -18,6 +18,7 @@
   "home.captchaExpired": "CAPTCHA wygasła — odśwież stronę i spróbuj ponownie",
   "home.uploading": "Szyfrowanie i przesyłanie...",
   "home.cancel": "Anuluj przesyłanie",
+  "home.removeFile": "Usuń plik",
   "home.returnToMain": "← Wróć do strony głównej",
   "home.waitingForCaptcha": "Czekam na CAPTCHA...",
   "home.encryptAndUpload": "Zaszyfruj i prześlij",

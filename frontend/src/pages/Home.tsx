@@ -359,6 +359,7 @@ export default function Home() {
                 {stage === 'idle' && (
                   <button
                     onClick={handleReset}
+                    aria-label={t('home.removeFile')}
                     className="text-vault-subtle hover:text-vault-text-soft text-sm ml-4"
                   >
                     ✕

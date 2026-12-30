@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useI18n } from '../i18n/i18n.ts';
 
 interface VaultLinkProps {
@@ -9,6 +9,7 @@ export default function VaultLink({ url }: VaultLinkProps) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   const linkRef = useRef<HTMLInputElement>(null);
+  const id = useId();
 
   const handleCopy = async () => {
     try {
@@ -26,13 +27,14 @@ export default function VaultLink({ url }: VaultLinkProps) {
 
   return (
     <div className="space-y-3">
-      <label className="block text-xs text-vault-muted uppercase tracking-wider">
+      <label htmlFor={id} className="block text-xs text-vault-muted uppercase tracking-wider">
         {t('vaultLink.label')}
       </label>
 
       <div className="flex gap-2">
         <input
           ref={linkRef}
+          id={id}
           type="text"
           readOnly
           value={url}
