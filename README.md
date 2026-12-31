@@ -50,6 +50,8 @@ Then open **http://127.0.0.1:3000** in your browser.
 
 > ⚠️ This uses a default admin password (`quickstart-change-me`). Change it before any real use — see [Production](#production) for the full hardening checklist.
 
+If Archivum Null is useful to you, a ⭐ on GitHub helps other people find it.
+
 ---
 
 ## Prerequisites
