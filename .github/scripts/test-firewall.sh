@@ -259,7 +259,7 @@ live() {
   cleanup
 
   # The image the product itself is built from, pinned by digest in the Dockerfile.
-  image=$(awk '$1 == "FROM" { print $2; exit }' Dockerfile)
+  image=$(awk '$1 == "FROM" && $NF == "production" { print $2 }' Dockerfile)
   cloudflare=$(getent ahostsv4 challenges.cloudflare.com | awk '{ print $1; exit }')
   [[ -n "$cloudflare" ]] || { echo "cannot resolve challenges.cloudflare.com"; exit 2; }
 
