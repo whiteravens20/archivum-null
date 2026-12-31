@@ -141,9 +141,15 @@ jobs:
           command -v nft >/dev/null || sudo apt-get install -y --no-install-recommends nftables
           sudo .github/scripts/test-firewall.sh live
 
+  # Built and used on both architectures the image is published for, each on a runner
+  # of its own kind. The amd64 run keeps the name branch protection asks for.
   docker:
-    name: Validate Docker build
-    runs-on: ubuntu-latest
+    name: ${{ matrix.arch == 'amd64' && 'Validate Docker build' || format('Validate Docker build ({0})', matrix.arch) }}
+    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-latest' || 'ubuntu-24.04-arm' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
     permissions:
       contents: read
 
@@ -163,8 +169,8 @@ jobs:
           push: false
           load: true
           tags: ghcr.io/whiteravens20/archivum-null:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=test-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=test-${{ matrix.arch }}
 
       # An image can build and still take no file: what it runs with is not what
       # the tests run with.
