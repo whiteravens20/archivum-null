@@ -29,10 +29,10 @@ RUN npm run build
 FROM --platform=$BUILDPLATFORM node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS backend-deps
 WORKDIR /app/backend
 COPY backend/package.json backend/package-lock.json* backend/.npmrc* ./
-# A compiled addon works on one architecture only, and this install goes into the
-# image of each: a package that brings one fails the build here.
+# A compiled addon or program works on one architecture only, and this install goes
+# into the image of each: a package that brings one fails the build here.
 RUN npm ci --omit=dev --ignore-scripts \
- && if find node_modules -name '*.node' | grep .; then exit 1; fi
+ && if grep -rl "^$(printf '\177')ELF" node_modules; then exit 1; fi
 
 # Stage 4: Production image
 FROM node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS production
