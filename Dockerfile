@@ -4,9 +4,13 @@
 # Every stage starts from the same base image, pinned by version and digest: the
 # digest is what gets pulled, the version says what it is. Dependabot moves both
 # (.github/dependabot.yml).
+#
+# The image is published for amd64 and arm64. The stages that run npm run on the
+# platform that builds ($BUILDPLATFORM): what they make is JavaScript, the same for
+# both, so npm never runs under emulation.
 
 # Stage 1: Build backend
-FROM node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS backend-build
+FROM --platform=$BUILDPLATFORM node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS backend-build
 WORKDIR /app/backend
 COPY backend/package.json backend/package-lock.json* backend/.npmrc* ./
 RUN npm ci --ignore-scripts
@@ -14,14 +18,23 @@ COPY backend/ ./
 RUN npm run build
 
 # Stage 2: Build frontend
-FROM node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS frontend-build
+FROM --platform=$BUILDPLATFORM node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS frontend-build
 WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json* frontend/.npmrc* ./
 RUN npm ci --ignore-scripts
 COPY frontend/ ./
 RUN npm run build
 
-# Stage 3: Production image
+# Stage 3: Production dependencies
+FROM --platform=$BUILDPLATFORM node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS backend-deps
+WORKDIR /app/backend
+COPY backend/package.json backend/package-lock.json* backend/.npmrc* ./
+# A compiled addon works on one architecture only, and this install goes into the
+# image of each: a package that brings one fails the build here.
+RUN npm ci --omit=dev --ignore-scripts \
+ && if find node_modules -name '*.node' | grep .; then exit 1; fi
+
+# Stage 4: Production image
 FROM node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS production
 
 # Upgrade the OS packages, then have the package manager remove itself. Nothing
@@ -41,7 +54,7 @@ RUN addgroup -g 1001 -S archivum && \
 
 WORKDIR /app
 
-# Install production dependencies only, then strip every package manager.
+# Take the production dependencies, and strip every package manager.
 #
 # The runtime entrypoint is plain `node`, and the base docker-entrypoint.sh
 # only needs node on PATH — so npm, corepack and yarn are all build-time
@@ -56,14 +69,12 @@ WORKDIR /app
 # the next advisory in either never reaches a running container.
 WORKDIR /app/backend
 COPY backend/package.json backend/package-lock.json* backend/.npmrc* ./
-RUN npm ci --omit=dev --ignore-scripts \
- && npm cache clean --force \
- && rm -rf /usr/local/lib/node_modules/npm \
+COPY --from=backend-deps /app/backend/node_modules ./node_modules
+RUN rm -rf /usr/local/lib/node_modules/npm \
            /usr/local/lib/node_modules/corepack \
            /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
            /usr/local/bin/yarn /usr/local/bin/yarnpkg \
-           /opt/yarn-v* \
-           /root/.npm
+           /opt/yarn-v*
 WORKDIR /app
 
 # Copy built backend

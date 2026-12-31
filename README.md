@@ -258,7 +258,7 @@ It checks:
 
 ## Docker Images
 
-Images are published to `ghcr.io/whiteravens20/archivum-null`.
+Images are published to `ghcr.io/whiteravens20/archivum-null`, each for `linux/amd64` and `linux/arm64` (an ARM server, or a Raspberry Pi with a 64-bit system).
 
 | Tag                          | Source                                                 | Stable | Purpose                                                                                              |
 | ---------------------------- | ------------------------------------------------------ | ------ | ---------------------------------------------------------------------------------------------------- |
